@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-server/
+dev-dist/
+*.tsbuildinfo
+.vite/
+
+# Environment files — never commit secrets
+.env
+.env.*
+!.env.example
+
+# Supabase local state
+app/supabase/.temp/
+app/supabase/.branches/
+.branches/
+
+# Test artifacts
+playwright-report/
+blob-report/
+test-results/
+coverage/
+*.lcov
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

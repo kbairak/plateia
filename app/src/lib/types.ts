@@ -1,0 +1,78 @@
+export type PostStatus = 'open' | 'closed' | 'expired';
+export type SwipeDirection = 'interested' | 'skipped';
+export type Reach = 'near' | 'remote' | 'all';
+export type DeckSort = 'recent' | 'nearest';
+export type DeckView = 'cards' | 'list';
+
+/** Safe deck/shortlist card — never contains coordinates. */
+export interface PostCard {
+  post_id: string;
+  post_text: string;
+  lang: string;
+  nsfw: boolean;
+  is_remote: boolean;
+  area_label: string | null;
+  distance_m: number | null;
+  created_at: string;
+  expires_at: string;
+  interested_count: number;
+}
+
+/** Shortlist row: a deck card plus the thread the viewer already has, if any. */
+export interface ShortlistCard extends PostCard {
+  /** Non-null once a thread exists between the viewer and this post's author. */
+  thread_id: string | null;
+}
+
+export interface Profile {
+  id: string;
+  handle: string;
+  area_label: string | null;
+  languages: string[];
+  verified: boolean;
+  has_location: boolean;
+}
+
+/** Who the caller is in a thread: the post's author, or the one who responded. */
+export type ThreadRole = 'author' | 'responder';
+
+export interface ThreadSummary {
+  thread_id: string;
+  post_id: string | null;
+  post_excerpt: string | null;
+  other_handle: string | null;
+  last_body: string | null;
+  last_at: string | null;
+  blocked: boolean;
+  unread: boolean;
+  my_role: ThreadRole;
+}
+
+export interface ThreadDetail {
+  thread_id: string;
+  post_id: string | null;
+  post_excerpt: string | null;
+  other_handle: string | null;
+  blocked: boolean;
+}
+
+export interface Message {
+  id: string;
+  thread_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+}
+
+export interface MyPost {
+  id: string;
+  text: string;
+  lang: string;
+  nsfw: boolean;
+  is_remote: boolean;
+  area_label: string | null;
+  status: PostStatus;
+  expires_at: string;
+  created_at: string;
+  interested_count: number;
+}

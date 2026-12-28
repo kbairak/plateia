@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plateia — Make new friends. Enjoy meaningful experiences.</title>
+    <meta
+      name="description"
+      content="Plateia is a neighborhood help board in your pocket. Ask for a hand, offer what you know, and let small favors turn into new friends and meaningful experiences."
+    />
+    <meta name="theme-color" content="#0f766e" />
+    <meta property="og:title" content="Plateia — Make new friends. Enjoy meaningful experiences." />
+    <meta
+      property="og:description"
+      content="A neighborhood help board in your pocket. Ask for a hand, offer what you know, and let small favors turn into something that matters."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&amp;family=Fraunces:ital,opsz,wght@0,9..144,500..900;1,9..144,500..900&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      document.documentElement.classList.add('js');
+    </script>
+    <script src="script.js" defer></script>
+  </head>
+  <body id="top">
+    <!--
+      Before launch, replace the placeholder app URL and remove its data-placeholder-link attributes:
+        https://app.plateia.example -> live app URL (header, hero, final CTA)
+    -->
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <!-- Icon sprite -->
+    <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="icon-spark" viewBox="0 0 24 24">
+        <path d="M12 0c.7 6.6 5.4 11.3 12 12-6.6.7-11.3 5.4-12 12-.7-6.6-5.4-11.3-12-12C6.6 11.3 11.3 6.6 12 0Z" />
+      </symbol>
+      <symbol id="icon-arrow-right" viewBox="0 0 24 24">
+        <path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="icon-arrow-left" viewBox="0 0 24 24">
+        <path d="M20 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="icon-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="icon-arrow-down" viewBox="0 0 24 24">
+        <path d="M12 4v15M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24">
+        <path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+    </svg>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="Plateia — home">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#0f766e" />
+            <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
+            <circle cx="42" cy="22" r="4.5" fill="#f1b94b" />
+          </svg>
+          <span class="brand-text">
+            <span class="brand-name">Plateia</span>
+            <span class="brand-tag">the neighborhood square</span>
+          </span>
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#how">How it works</a>
+          <a href="#why">Why Plateia</a>
+          <a href="#honest-note">The honest part</a>
+        </nav>
+
+        <a
+          class="btn btn--sm btn--primary header-cta"
+          href="https://app.plateia.example"
+          data-placeholder-link="app"
+          title="Placeholder link — replace with the live app URL"
+        >
+          Open Plateia
+          <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+        </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow reveal">A neighborhood help board for real life</p>
+            <h1 class="hero-title reveal" id="hero-title" style="--delay: 1">
+              Make new<br />
+              <em>friends.</em><br />
+              Enjoy meaningful<br />
+              <span class="scribble">
+                experiences.
+                <svg class="scribble-svg" viewBox="0 0 420 20" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M4 12C62 4 116 17 186 9C244 3 304 14 416 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" />
+                </svg>
+              </span>
+            </h1>
+            <p class="hero-lede reveal" style="--delay: 2">
+              Plateia — Greek for <em>square</em> — is a help board in your pocket. Ask for a hand, offer
+              what you know, and let small favors turn into <strong>new friends</strong> and
+              <strong>meaningful experiences</strong>.
+            </p>
+            <div class="hero-actions reveal" style="--delay: 3">
+              <a
+                class="btn btn--primary btn--lg"
+                href="https://app.plateia.example"
+                data-placeholder-link="app"
+                title="Placeholder link — replace with the live app URL"
+              >
+                Open Plateia
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+              </a>
+              <a class="btn btn--ghost btn--lg" href="#how">
+                See how it works
+                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-down"></use></svg>
+              </a>
+            </div>
+            <ul class="hero-points reveal" style="--delay: 4" aria-label="Good to know">
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Local or remote</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Text-only on purpose</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Anonymous until you chat</li>
+            </ul>
+          </div>
+
+          <div class="hero-stage reveal" style="--delay: 2">
+            <div class="stage-sun" aria-hidden="true"></div>
+            <svg class="stage-spark stage-spark--one" aria-hidden="true"><use href="#icon-spark"></use></svg>
+            <svg class="stage-spark stage-spark--two" aria-hidden="true"><use href="#icon-spark"></use></svg>
+
+            <div class="arch-wrap">
+              <div class="float-note" aria-hidden="true">
+                <span class="float-pin"></span>
+                <span class="float-note-label">a note from your square</span>
+                <span class="float-note-text">“I'll bring the coffee.”</span>
+              </div>
+
+              <div class="arch">
+                <div class="arch-pattern" aria-hidden="true"></div>
+
+                <p class="stage-kicker">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
+                  πλατεία <span>·</span> the square
+                </p>
+
+                <div class="stage-head">
+                  <span class="stage-title">Today in your square</span>
+                  <div class="stage-tabs" aria-hidden="true">
+                    <span class="stage-tab is-active" data-tab="near">Near me</span>
+                    <span class="stage-tab" data-tab="remote">Remote</span>
+                  </div>
+                </div>
+
+                <div class="deck" id="deck" role="group" aria-label="Interactive preview of notes in Plateia">
+                  <article class="note-card is-top" data-pos="0" data-remote="false">
+                    <div class="note-meta">
+                      <span class="tag tag--place">Koukaki · 1.2 km</span>
+                      <span class="tag tag--lang">English</span>
+                      <span class="tag tag--time">3 days left</span>
+                    </div>
+                    <p class="note-body">
+                      New around here and still don't know many people. Looking for a walking buddy who
+                      can show me the good bakery — I'll bring the coffee.
+                    </p>
+                    <div class="note-foot">
+                      <span>Anonymous until you chat</span>
+                      <span><strong>4</strong> interested</span>
+                    </div>
+                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
+                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                  </article>
+
+                  <article class="note-card" data-pos="1" data-remote="false" aria-hidden="true" inert>
+                    <div class="note-meta">
+                      <span class="tag tag--place">Ano Poli · 2.4 km</span>
+                      <span class="tag tag--lang">English</span>
+                      <span class="tag tag--time">5 days left</span>
+                    </div>
+                    <p class="note-body">
+                      I've got a drill, a free Saturday, and a soft spot for wonky bookshelves. Happy to
+                      help you put yours up.
+                    </p>
+                    <div class="note-foot">
+                      <span>Anonymous until you chat</span>
+                      <span><strong>7</strong> interested</span>
+                    </div>
+                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
+                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                  </article>
+
+                  <article class="note-card" data-pos="2" data-remote="true" aria-hidden="true" inert>
+                    <div class="note-meta">
+                      <span class="tag tag--remote">Remote</span>
+                      <span class="tag tag--lang">English</span>
+                      <span class="tag tag--time">6 days left</span>
+                    </div>
+                    <p class="note-body">
+                      Trying to learn Greek before my trip. Could someone practice with me for 20 minutes?
+                      I can trade beginner Spanish or very patient listening.
+                    </p>
+                    <div class="note-foot">
+                      <span>Anonymous until you chat</span>
+                      <span><strong>3</strong> interested</span>
+                    </div>
+                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
+                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                  </article>
+                </div>
+
+                <div class="stage-foot">
+                  <button class="deck-btn deck-btn--skip" type="button" data-deck="no">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg>
+                    Skip
+                  </button>
+                  <span class="deck-count" id="deck-count">1 of 3</span>
+                  <button class="deck-btn deck-btn--yes" type="button" data-deck="yes">
+                    Interested
+                    <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="float-badge" aria-hidden="true">
+                <span>say<br />hello</span>
+                <svg class="icon"><use href="#icon-spark"></use></svg>
+              </div>
+            </div>
+
+            <p class="deck-feedback" id="deck-feedback" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ticker -->
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span class="ticker-item">make new friends <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>enjoy meaningful experiences</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">ask for a hand <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>offer what you know</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">show up for your square <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>stay a while</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+          </div>
+          <div class="ticker-group">
+            <span class="ticker-item">make new friends <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>enjoy meaningful experiences</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">ask for a hand <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>offer what you know</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">show up for your square <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>stay a while</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- How it works -->
+      <section class="how section" id="how" aria-labelledby="how-title">
+        <div class="container">
+          <div class="section-head reveal">
+            <div>
+              <p class="eyebrow">How it works</p>
+              <h2 class="section-title" id="how-title">
+                From a scrap of a note<br />
+                to something that <em>matters.</em>
+              </h2>
+            </div>
+            <p class="section-lede">
+              No profiles to polish. No endless feed. Just three small steps between “I could use a hand”
+              and “I'm glad I asked.”
+            </p>
+          </div>
+
+          <ol class="steps">
+            <li class="step reveal">
+              <div class="step-art step-art--note" aria-hidden="true">
+                <div class="mini-composer">
+                  <div class="mini-bar">
+                    <span class="mini-bar-title"><span class="mini-dot"></span>New note</span>
+                    <span class="mini-bar-tag">πλατεία</span>
+                  </div>
+                  <p class="mini-composer-text">
+                    I can help you put up shelves. I own a drill and I'm not afraid to use it.
+                  </p>
+                  <div class="mini-chips">
+                    <span class="mini-chip mini-chip--active">Near me</span>
+                    <span class="mini-chip">3 days</span>
+                    <span class="mini-chip">English</span>
+                  </div>
+                  <div class="mini-actions">
+                    <span>Anonymous until chat</span>
+                    <span class="mini-post">Post note <svg class="icon"><use href="#icon-arrow-up-right"></use></svg></span>
+                  </div>
+                </div>
+              </div>
+              <div class="step-heading">
+                <span class="step-num">01</span>
+                <h3>Leave a note.</h3>
+              </div>
+              <p>
+                Say what you need or what you can offer — a shelf put up, a language practiced, a Saturday
+                walk. Choose nearby or remote, and set when it expires. No title, no category, no fuss.
+              </p>
+            </li>
+
+            <li class="step reveal">
+              <div class="step-art step-art--swipe" aria-hidden="true">
+                <div class="mini-card mini-card--back">
+                  <div class="mini-meta"><span class="mini-chip">Ano Poli · 2.4 km</span></div>
+                  <p>I've got a drill, a free Saturday, and a soft spot for wonky bookshelves.</p>
+                </div>
+                <div class="mini-card mini-card--front">
+                  <div class="mini-meta">
+                    <span class="mini-chip">Koukaki · 1.2 km</span>
+                    <span class="mini-chip mini-chip--blue">English</span>
+                  </div>
+                  <p>
+                    New around here. Looking for a walking buddy who knows the good bakery — coffee's on
+                    me.
+                  </p>
+                  <span class="mini-stamp">Interested</span>
+                  <div class="mini-card-foot"><span>Anonymous until chat</span><span>4 interested</span></div>
+                </div>
+              </div>
+              <div class="step-heading">
+                <span class="step-num">02</span>
+                <h3>Swipe through your square.</h3>
+              </div>
+              <p>
+                See what's nearby, or open it up to anywhere, filtered by distance and language. Interested
+                notes go to a shortlist. Skip the rest — no awkward “no” required.
+              </p>
+            </li>
+
+            <li class="step reveal">
+              <div class="step-art step-art--chat" aria-hidden="true">
+                <div class="mini-chat">
+                  <div class="mini-chat-head">
+                    <span class="mini-chat-title">Chat</span>
+                    <span class="mini-chat-sub">Saturday plans</span>
+                  </div>
+                  <div class="mini-bubbles">
+                    <p class="bubble bubble--in">Saturday works! Meet by the fountain at 11?</p>
+                    <p class="bubble bubble--out">I'll be the one holding two coffees.</p>
+                    <p class="bubble bubble--in">Perfect. See you there.</p>
+                  </div>
+                  <div class="mini-input">
+                    <span>Write a message…</span>
+                    <span class="mini-send"><svg class="icon"><use href="#icon-arrow-up-right"></use></svg></span>
+                  </div>
+                </div>
+              </div>
+              <div class="step-heading">
+                <span class="step-num">03</span>
+                <h3>Start something real.</h3>
+              </div>
+              <p>
+                When a note catches your eye, start a chat. Notes stay anonymous until then, so you can say
+                hello on your own terms. Meet up, lend a hand, and see where it goes.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Why -->
+      <section class="why section" id="why" aria-labelledby="why-title">
+        <div class="container">
+          <div class="why-head reveal">
+            <div>
+              <p class="eyebrow eyebrow--light">Why Plateia</p>
+              <h2 class="section-title" id="why-title">
+                A square,<br />
+                <em>not a feed.</em>
+              </h2>
+            </div>
+            <p class="why-lede">
+              Most apps are built to keep you scrolling. Plateia is built to help you step outside, lend a
+              hand, and come back with a story — and maybe a new friend.
+            </p>
+          </div>
+
+          <div class="principles">
+            <article class="principle reveal">
+              <span class="principle-num">01</span>
+              <div>
+                <h3>Small favors, real roots.</h3>
+                <p>
+                  No prices, no ratings, no checkout. The point isn't the task; it's the person on the
+                  other side of it — and the excuse to get to know them.
+                </p>
+              </div>
+            </article>
+            <article class="principle reveal" style="--delay: 1">
+              <span class="principle-num">02</span>
+              <div>
+                <h3>Nearby, or anywhere.</h3>
+                <p>
+                  Browse by distance to meet the people around the corner, or switch to remote notes and
+                  meet someone across the world who speaks your language.
+                </p>
+              </div>
+            </article>
+            <article class="principle reveal">
+              <span class="principle-num">03</span>
+              <div>
+                <h3>Words are enough.</h3>
+                <p>
+                  No photos to curate, no titles or categories, no follower counts. Just a note, an expiry
+                  date, and a chat when you're both ready.
+                </p>
+              </div>
+            </article>
+            <article class="principle reveal" style="--delay: 1">
+              <span class="principle-num">04</span>
+              <div>
+                <h3>Private until you choose.</h3>
+                <p>
+                  Your exact location stays on the server, and notes stay anonymous until a chat starts.
+                  You decide who you talk to, and when.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <p class="why-coda reveal">
+            <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
+            <span>Less scrolling. <em>More showing up.</em></span>
+          </p>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="cta" aria-labelledby="cta-title">
+        <svg class="cta-sun" viewBox="0 0 600 600" aria-hidden="true">
+          <circle cx="300" cy="300" r="208" fill="#f9e2ac" />
+          <circle cx="300" cy="300" r="208" fill="none" stroke="#123b36" stroke-opacity=".12" stroke-width="2" />
+          <g stroke="#123b36" stroke-opacity=".22" stroke-width="4" stroke-linecap="round">
+            <line x1="536" y1="300" x2="586" y2="300" />
+            <line x1="64" y1="300" x2="14" y2="300" />
+            <line x1="300" y1="536" x2="300" y2="586" />
+            <line x1="300" y1="64" x2="300" y2="14" />
+            <line x1="466.9" y1="466.9" x2="502.2" y2="502.2" />
+            <line x1="133.1" y1="466.9" x2="97.8" y2="502.2" />
+            <line x1="133.1" y1="133.1" x2="97.8" y2="97.8" />
+            <line x1="466.9" y1="133.1" x2="502.2" y2="97.8" />
+            <line x1="518" y1="390.3" x2="564.2" y2="409.4" />
+            <line x1="82" y1="390.3" x2="35.8" y2="409.4" />
+            <line x1="82" y1="209.7" x2="35.8" y2="190.6" />
+            <line x1="518" y1="209.7" x2="564.2" y2="190.6" />
+            <line x1="390.3" y1="518" x2="409.4" y2="564.2" />
+            <line x1="209.7" y1="518" x2="190.6" y2="564.2" />
+            <line x1="209.7" y1="82" x2="190.6" y2="35.8" />
+            <line x1="390.3" y1="82" x2="409.4" y2="35.8" />
+          </g>
+        </svg>
+
+        <div class="cta-sticker cta-sticker--left" aria-hidden="true">
+          <span class="cta-sticker-label">looking for</span>
+          <span class="cta-sticker-text">a walking buddy</span>
+        </div>
+        <div class="cta-sticker cta-sticker--right" aria-hidden="true">
+          <span class="cta-sticker-label">offering</span>
+          <span class="cta-sticker-text">spare drill + a Saturday</span>
+        </div>
+
+        <div class="container">
+          <p class="eyebrow eyebrow--dark reveal">Your turn</p>
+          <h2 class="cta-title reveal" id="cta-title" style="--delay: 1">See you in the <em>square.</em></h2>
+          <p class="cta-lede reveal" style="--delay: 2">
+            Post a note. Offer a hand. Make a new friend — and enjoy something you'd have missed if you'd
+            stayed home.
+          </p>
+          <div class="reveal" style="--delay: 3">
+            <a
+              class="btn btn--dark btn--xl"
+              href="https://app.plateia.example"
+              data-placeholder-link="app"
+              title="Placeholder link — replace with the live app URL"
+            >
+              Open Plateia
+              <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+            </a>
+            <p class="cta-small">
+              <span>Local or remote</span>
+              <span>Text-only on purpose</span>
+              <span>Installable as an app</span>
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer with the honest note -->
+    <footer class="site-footer" id="honest-note">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand reveal">
+            <a class="brand brand--footer" href="#top" aria-label="Plateia — back to top">
+              <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+                <rect width="64" height="64" rx="16" fill="#0f766e" />
+                <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
+                <circle cx="42" cy="22" r="4.5" fill="#f1b94b" />
+              </svg>
+              <span class="brand-name">Plateia</span>
+            </a>
+            <p class="footer-goal">
+              Make new friends.
+              <em>Enjoy meaningful experiences.</em>
+            </p>
+          </div>
+
+          <div class="footer-honest reveal" style="--delay: 1">
+            <p class="eyebrow eyebrow--light">The honest part</p>
+            <p class="honest-copy">
+              Plateia is designed, built, and cared for by <strong>one person</strong>. It is intended to
+              be <strong>self-funded</strong> and <strong>open source</strong>. If money or time ever
+              becomes urgent, I will ask for help from the app itself — as a note on the board, like
+              anyone else.
+            </p>
+            <a
+              class="honest-link"
+              href="https://github.com/kbairak/plateia"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View source on GitHub
+              <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <p>© 2026 Plateia — the neighborhood square</p>
+          <p>πλατεία · made by one person</p>
+        </div>
+      </div>
+    </footer>
+
+    <div class="link-toast" id="link-toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

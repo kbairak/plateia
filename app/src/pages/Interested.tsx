@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../lib/api';
+import type { ShortlistCard } from '../lib/types';
+import { PostMeta } from '../components/deck/PostMeta';
+import { Banner, Button, EmptyState, LoadMore, Splash } from '../components/ui';
+
+export default function Interested() {
+  const navigate = useNavigate();
+  const [rows, setRows] = useState<ShortlistCard[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const page = await api.getInterested();
+      setRows(page.rows);
+      setNextCursor(page.nextCursor);
+      setError(null);
+    } catch {
+      setError('Could not load your shortlist.');
+      setRows([]);
+      setNextCursor(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await api.getInterested({ cursor: nextCursor });
+      setRows((prev) => {
+        const seen = new Set(prev.map((p) => p.post_id));
+        return [...prev, ...page.rows.filter((p) => !seen.has(p.post_id))];
+      });
+      setNextCursor(page.nextCursor);
+    } catch {
+      setError('Could not load more posts.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function discard(postId: string) {
+    setBusyId(postId);
+    try {
+      await api.discardInterested(postId);
+      setRows((prev) => prev.filter((p) => p.post_id !== postId));
+    } catch {
+      setError('Could not discard that post.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function openChat(post: ShortlistCard) {
+    // A thread already exists — go straight to it rather than round-tripping.
+    if (post.thread_id) {
+      navigate(`/chats/${post.thread_id}`);
+      return;
+    }
+    setBusyId(post.post_id);
+    try {
+      const threadId = await api.startChat(post.post_id);
+      navigate(`/chats/${threadId}`);
+    } catch {
+      setError('That post is no longer available.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (loading) return <Splash label="Loading your shortlist…" />;
+
+  return (
+    <div className="p-4">
+      <h2 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">
+        Interested · {rows.length}{nextCursor ? '+' : ''}
+      </h2>
+      <p className="mb-4 text-sm text-slate-500">Your shortlist. Discard freely; start a chat only when ready.</p>
+
+      {error && <div className="mb-3"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
+
+      {rows.length === 0 ? (
+        <EmptyState
+          title="Nothing shortlisted yet."
+          hint="Right-swipe (or tap ♥) posts you like in the Deck."
+        />
+      ) : (
+        <>
+          <ul className="space-y-3">
+            {rows.map((post) => (
+              <li key={post.post_id} className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="mb-3 break-words text-[16px] font-semibold leading-snug">{post.post_text}</p>
+                <div className="mb-3 flex items-center justify-between">
+                  <PostMeta post={post} />
+                  <span className="text-[12px] text-slate-400">Anonymous</span>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busyId === post.post_id} onClick={() => void openChat(post)}>
+                    {post.thread_id ? 'Go to chat' : 'Start chat'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyId === post.post_id}
+                    onClick={() => void discard(post.post_id)}
+                  >
+                    Discard
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <LoadMore hasMore={nextCursor !== null} loading={loadingMore} onClick={() => void loadMore()} />
+        </>
+      )}
+    </div>
+  );
+}
