@@ -2,7 +2,7 @@
 #
 #   make            # list targets
 #   make dev        # Vite + the API
-#   make check      # lint + typecheck + unit
+#   make check      # lint + SQL format check + typecheck + unit
 #
 # Everything delegates to ./app, so you can drive the project from the repo root.
 
@@ -10,7 +10,7 @@ APP := app
 NPM := npm --prefix $(APP)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build start preview lint typecheck test unit e2e check \
+.PHONY: help install dev build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
         db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types
 
 help: ## List available targets
@@ -35,6 +35,22 @@ preview: ## Serve the built SPA with Vite preview
 lint: ## ESLint
 	$(NPM) run lint
 
+lint-sql: ## Check SQL formatting with pg_format (no changes)
+	@command -v pg_format >/dev/null 2>&1 || { echo "pg_format not found. Install it with: brew install pgformatter (macOS) or see https://github.com/darold/pgFormatter"; exit 1; }
+	@tmp=$$(mktemp -d); fail=0; \
+	for f in $$(cd $(APP) && find supabase -name '*.sql' | sort); do \
+		(cd $(APP) && pg_format -c .pg_format "$$f") > "$$tmp/formatted.sql" || { rm -rf "$$tmp"; exit 1; }; \
+		if ! diff -u "$(APP)/$$f" "$$tmp/formatted.sql"; then fail=1; fi; \
+	done; \
+	rm -rf "$$tmp"; \
+	if [ $$fail -ne 0 ]; then echo "SQL files need formatting. Run 'make fmt-sql'."; exit 1; fi; \
+	echo "SQL formatting OK"
+
+fmt-sql: ## Format app/supabase/**/*.sql in place with pg_format
+	@command -v pg_format >/dev/null 2>&1 || { echo "pg_format not found. Install it with: brew install pgformatter (macOS) or see https://github.com/darold/pgFormatter"; exit 1; }
+	cd $(APP) && find supabase -name '*.sql' -print0 | xargs -0 pg_format -c .pg_format -i
+	@echo "SQL formatted"
+
 typecheck: ## tsc --noEmit for client and server
 	$(NPM) run typecheck
 
@@ -46,7 +62,7 @@ unit: test ## Alias for `test`
 e2e: ## End-to-end tests (Playwright; needs the local stack)
 	$(NPM) run test:e2e
 
-check: lint typecheck test ## Lint + typecheck + unit tests
+check: lint lint-sql typecheck test ## Lint + SQL format check + typecheck + unit tests
 
 db-start: ## Start the local Supabase stack
 	$(NPM) run db:start

@@ -1,0 +1,4 @@
+# User-defined / extension functions that pg_format should treat as functions.
+# `is` is pgTAP's assertion helper; without this, pg_format uppercases it to the
+# SQL keyword `IS` and breaks the tests.
+is

@@ -1,0 +1,11 @@
+# pgFormatter configuration for app/supabase/**/*.sql
+# Used via `make fmt-sql` / `make lint-sql`.
+keyword-case=2
+type-case=0
+function-case=0
+spaces=2
+no-space-function=1
+keep-newline=1
+no-extra-line=1
+redundant-parenthesis=1
+extra-function=pg_format_functions.txt

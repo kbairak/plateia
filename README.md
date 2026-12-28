@@ -66,6 +66,9 @@ help_tinder/
 - A **Mapbox secret token** — optional; only needed for address search. Posting by area label works
   without it.
 
+- **pgFormatter** (`pg_format`) — required for `make lint-sql` / `make fmt-sql`. Install with
+  `brew install pgformatter` on macOS, or from <https://github.com/darold/pgFormatter>.
+
 ---
 
 ## Setup
@@ -207,6 +210,7 @@ cd app
 
 npm run lint && npm run typecheck && npm run test:unit   # static + unit
 npx supabase test db                                    # pgTAP (DB, RLS, RPC behaviour)
+make -C .. lint-sql                                     # SQL formatting check (pg_format)
 npx playwright install chromium && npm run test:e2e     # end-to-end
 ```
 
