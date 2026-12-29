@@ -23,14 +23,31 @@ describe('validatePostText', () => {
 });
 
 describe('ttl', () => {
-  it('has a 7 day default and a 30 day max', () => {
+  it('has a 7 day default and a 7 day max', () => {
     expect(DEFAULT_TTL_SECONDS).toBe(604800);
-    expect(MAX_TTL_SECONDS).toBe(2592000);
+    expect(MAX_TTL_SECONDS).toBe(604800);
     expect(TTL_OPTIONS.some((o) => o.seconds === DEFAULT_TTL_SECONDS)).toBe(true);
     expect(Math.max(...TTL_OPTIONS.map((o) => o.seconds))).toBe(MAX_TTL_SECONDS);
   });
+  it('offers the expected presets', () => {
+    expect(TTL_OPTIONS.map((o) => [o.label, o.seconds])).toEqual([
+      ['5m', 300],
+      ['30m', 1800],
+      ['1h', 3600],
+      ['3h', 10800],
+      ['6h', 21600],
+      ['12h', 43200],
+      ['1d', 86400],
+      ['3d', 259200],
+      ['7d', 604800],
+    ]);
+  });
   it('validates preset seconds only', () => {
+    expect(isValidTtl(300)).toBe(true);
+    expect(isValidTtl(1800)).toBe(true);
     expect(isValidTtl(604800)).toBe(true);
+    expect(isValidTtl(1209600)).toBe(false);
+    expect(isValidTtl(2592000)).toBe(false);
     expect(isValidTtl(12345)).toBe(false);
   });
 });

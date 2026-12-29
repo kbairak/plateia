@@ -17,8 +17,8 @@ DECLARE
   city_lat double precision[] := ARRAY[40.6401, 38.2466, 39.6435, 35.3387, 39.3667, 39.6650, 35.5138, 36.4349];
   langs text[] := ARRAY['el', 'el', 'en', 'de', 'fr', 'it'];
   snippets text[] := ARRAY['Anyone free to lend a hand this week? Note #', 'Χρειάζομαι βοήθεια με μια μετακόμιση το Σάββατο. #', 'Offering: spare sourdough starter and a chat. #', 'Looking for someone to proofread a short text. #', 'Θα ήθελα παρέα για περπάτημα το απόγευμα. #', 'Can anyone recommend a good bike repair shop? #', 'Χαρίζονται βιβλία, παραλαβή από εδώ. #', 'Happy to help with small DIY jobs. #', 'Any neighbours want to split a grocery order? #', 'Ψάχνω κάποιον να μου μάθει λίγα ισπανικά. #', 'Want to swap plant cuttings? #', 'Need a lift to the airport on Sunday. #'];
-  ttls integer[] := ARRAY[60, 1440, 4320, 10080, 20160, 43200];
-  -- 1h · 1d · 3d · 7d · 14d · 30d
+  ttls integer[] := ARRAY[5, 30, 60, 180, 360, 720, 1440, 4320, 10080];
+  -- 5m · 30m · 1h · 3h · 6h · 12h · 1d · 3d · 7d
   n_users integer := 300;
   n_posts integer := 500;
   v_hash text;

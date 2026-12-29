@@ -6,16 +6,19 @@ export interface TtlOption {
 }
 
 export const TTL_OPTIONS: TtlOption[] = [
+  { label: '5m', seconds: 300 },
+  { label: '30m', seconds: 1800 },
   { label: '1h', seconds: 3600 },
+  { label: '3h', seconds: 10800 },
+  { label: '6h', seconds: 21600 },
+  { label: '12h', seconds: 43200 },
   { label: '1d', seconds: 86400 },
   { label: '3d', seconds: 259200 },
   { label: '7d', seconds: 604800 },
-  { label: '14d', seconds: 1209600 },
-  { label: '30d', seconds: 2592000 },
 ];
 
 export const DEFAULT_TTL_SECONDS = 604800;
-export const MAX_TTL_SECONDS = 2592000;
+export const MAX_TTL_SECONDS = 604800;
 
 export function isValidTtl(seconds: number): boolean {
   return TTL_OPTIONS.some((option) => option.seconds === seconds);
