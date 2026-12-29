@@ -16,26 +16,22 @@ export class GeocodeError extends Error {
   }
 }
 
-/** Calls the Node geocode proxy. The Mapbox token never reaches the browser. */
+/**
+ * Calls the Supabase `geocode` Edge Function. supabase-js attaches the caller's
+ * access token; the Mapbox token stays server-side as a function secret.
+ */
 export async function geocode(query: string): Promise<GeocodeResult[]> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  const token = session?.access_token;
-
-  const response = await fetch('/api/geocode', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ query }),
+  const { data, error } = await supabase.functions.invoke<{ results?: GeocodeResult[] }>('geocode', {
+    body: { query },
   });
 
-  if (response.status === 429) throw new GeocodeError('rate_limited');
-  if (response.status === 503) throw new GeocodeError('geocoding_unavailable');
-  if (!response.ok) throw new GeocodeError('geocoder_error');
+  if (error) {
+    const context = (error as { context?: Response }).context;
+    const status = context?.status;
+    if (status === 429) throw new GeocodeError('rate_limited');
+    if (status === 503) throw new GeocodeError('geocoding_unavailable');
+    throw new GeocodeError('geocoder_error');
+  }
 
-  const payload = (await response.json()) as { results?: GeocodeResult[] };
-  return payload.results ?? [];
+  return data?.results ?? [];
 }

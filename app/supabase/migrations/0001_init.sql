@@ -841,6 +841,8 @@ END
 $$;
 
 -- exact shortlist size for the nav badge (cheap, unpaginated) ------------------
+-- Counts shortlisted posts that haven't been acted on yet: once a thread exists
+-- for the post, it stays in the shortlist as "Go to chat" but no longer counts.
 CREATE OR REPLACE FUNCTION public.count_my_interested()
   RETURNS integer
   LANGUAGE sql
@@ -857,7 +859,16 @@ CREATE OR REPLACE FUNCTION public.count_my_interested()
     AND s.direction = 'interested'
     AND p.status = 'open'
     AND p.expires_at > now()
-    AND p.hidden_at IS NULL;
+    AND p.hidden_at IS NULL
+    AND NOT EXISTS(
+      SELECT
+        1
+      FROM
+        public.threads t
+      WHERE
+        t.post_id = p.id
+        AND(t.participant_a = auth.uid()
+          OR t.participant_b = auth.uid()));
 $$;
 
 CREATE OR REPLACE FUNCTION public.discard_interested(p_post_id uuid)

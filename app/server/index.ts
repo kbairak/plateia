@@ -1,18 +1,14 @@
 import express, { type Express } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import geocodeRouter from './routes/geocode.js';
 
 export function createApp(): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
-
-  app.use('/api', geocodeRouter);
 
   return app;
 }

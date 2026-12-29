@@ -38,6 +38,7 @@ test('core loop: post → swipe → shortlist → chat', async ({ browser }) => 
   await interestedNav.click();
   await viewer.getByRole('button', { name: 'Start chat' }).click();
   await expect(viewer).toHaveURL(/chats\//);
+  await expect(interestedNav).not.toContainText('1');
   const message = 'Γεια! Τι ώρα σε βολεύει;';
   await viewer.getByPlaceholder('Write a message…').fill(message);
   await viewer.getByRole('button', { name: 'Send' }).click();

@@ -283,15 +283,18 @@
       // Number of seconds before the email OTP expires (defaults to 1 hour).
       "otp_expiry": 3600,
 
-      // Use a production-ready SMTP server
+      // Use a production-ready SMTP server. Local dev does not use this — it
+      // captures mail in Mailpit via local_smtp above. Production SMTP is
+      // configured in the hosted Supabase dashboard (not pushed from this
+      // file); see README → "Production email" for the runbook.
       // "smtp": {
       //   "enabled": true,
-      //   "host": "smtp.sendgrid.net",
+      //   "host": "smtp.example.com",
       //   "port": 587,
-      //   "user": "apikey",
-      //   "pass": "env(SENDGRID_API_KEY)",
-      //   "admin_email": "admin@email.com",
-      //   "sender_name": "Admin"
+      //   "user": "smtp-user",
+      //   "pass": "env(SMTP_PASSWORD)",
+      //   "admin_email": "noreply@yourdomain",
+      //   "sender_name": "Plateia"
       // },
 
       // Code-only sign-in. The email deliberately carries no link: on iOS a

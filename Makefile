@@ -10,8 +10,8 @@ APP := app
 NPM := npm --prefix $(APP)
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
-        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types
+.PHONY: help install up dev build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
+        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -19,6 +19,9 @@ help: ## List available targets
 
 install: ## Install dependencies
 	$(NPM) install
+
+up: ## Start local Supabase, Edge Functions, API + web together
+	$(NPM) run dev:all
 
 dev: ## Run Vite (:5178) and the API (:8787) together
 	$(NPM) run dev
@@ -66,6 +69,9 @@ check: lint lint-sql typecheck test ## Lint + SQL format check + typecheck + uni
 
 db-start: ## Start the local Supabase stack
 	$(NPM) run db:start
+
+functions-serve: ## Serve Supabase Edge Functions locally
+	$(NPM) run functions:serve
 
 db-reset: ## Re-apply migrations — clean, empty database (no seed)
 	$(NPM) run db:reset

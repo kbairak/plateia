@@ -25,12 +25,12 @@ Product decisions live in [`DESIGN.md`](./DESIGN.md); the implementation plan is
 | Layer    | Tech                                                                           |
 | -------- | ------------------------------------------------------------------------------ |
 | Frontend | Vite + React (SPA), React Router, Tailwind v4, `vite-plugin-pwa`               |
-| API      | Node + Express — serves the built SPA and proxies Mapbox (`POST /api/geocode`) |
-| Backend  | Supabase: Postgres + PostGIS, Auth (emailed one-time code), Realtime, RLS      |
-| Tests    | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e)                                |
+| API      | Node + Express — serves the built SPA + `/api/health`; geocode is an Edge Function  |
+| Backend  | Supabase: Postgres + PostGIS, Auth (emailed code), Realtime, RLS, Edge Functions    |
+| Tests    | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e)                                    |
 
-One Node process serves both the static SPA and `/api`, so everything is **same-origin** (no CORS).
-The Mapbox token is **server-only**; the browser never sees it.
+One Node process serves the static SPA and `/api/health`; address search calls the authenticated
+Supabase `geocode` Edge Function, so the Mapbox token stays server-side.
 
 ---
 
@@ -45,8 +45,8 @@ help_tinder/
 ├── Makefile                  # repo-root wrapper over the app's npm scripts (`make help`)
 └── app/
     ├── src/                  # React app (pages, components, domain logic, supabase client)
-    ├── server/               # Express API (geocode proxy, auth, rate limiting)
-    ├── supabase/             # migrations, seeds, pgTAP tests, email templates, local config
+    ├── server/               # Express static host + health endpoint
+    ├── supabase/             # migrations, seeds, pgTAP tests, templates, Edge Functions, config
     ├── e2e/                  # Playwright specs + helpers
     ├── scripts/gen-icons.mjs # generates PWA PNG icons (no image deps)
     ├── public/               # icons + favicon
@@ -81,8 +81,9 @@ cd app
 # 1. Install dependencies
 npm install
 
-# 2. Create your env file
+# 2. Create your env files
 cp .env.example .env.local
+cp supabase/functions/.env.example supabase/functions/.env   # add MAPBOX_SECRET_TOKEN for address search
 
 # 3. Start the local Supabase stack (Postgres, Auth, Realtime, Studio, Mailpit)
 npx supabase start
@@ -98,6 +99,15 @@ npm run db:seed
 
 # 7. Run the app (Vite on :5178, API on :8787)
 npm run dev
+
+# 8. (Separate terminal) serve the geocode Edge Function locally
+npm run functions:serve
+```
+
+Or from repo root, one command starts local Supabase + API + web + Edge Functions:
+
+```bash
+make up   # same as `npm run dev:all` from app/
 ```
 
 Open **<http://localhost:5178>**.
@@ -157,6 +167,7 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 | App (Vite)       | <http://localhost:5178>                                   |
 | API (Express)    | <http://localhost:8787>                                   |
 | Supabase API     | <http://127.0.0.1:54321>                                  |
+| Edge Functions   | <http://127.0.0.1:54321/functions/v1/> (`npm run functions:serve`) |
 | Supabase Studio  | <http://127.0.0.1:54323>                                  |
 | Mailpit (emails) | <http://127.0.0.1:54324>                                  |
 | Postgres         | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
@@ -165,17 +176,16 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 
 ## Environment variables (`app/.env.local`)
 
-| Variable                    | Scope         | Description                                               |
-| --------------------------- | ------------- | --------------------------------------------------------- |
-| `VITE_SUPABASE_URL`         | client        | Supabase API URL (`npx supabase status`)                  |
-| `VITE_SUPABASE_ANON_KEY`    | client        | Supabase anon key                                         |
-| `SUPABASE_URL`              | server        | Same URL, used by the API to verify caller tokens         |
-| `SUPABASE_ANON_KEY`         | server        | Same anon key                                             |
-| `MAPBOX_SECRET_TOKEN`       | server        | **Secret** Mapbox token. Required only for address search |
-| `PORT`                      | server        | API port (default `8787`)                                 |
-| `SUPABASE_SERVICE_ROLE_KEY` | **test only** | Local E2E helpers. Never ship or commit                   |
+| Variable                    | Scope               | Description                                                    |
+| --------------------------- | ------------------- | -------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`         | client              | Supabase API URL (`npx supabase status`)                       |
+| `VITE_SUPABASE_ANON_KEY`    | client              | Supabase anon key                                              |
+| `MAPBOX_SECRET_TOKEN`       | Edge Function secret| **Secret** Mapbox token in `supabase/functions/.env`; hosted via `supabase secrets set` |
+| `PORT`                      | server              | API port (default `8787`)                                      |
+| `SUPABASE_SERVICE_ROLE_KEY` | **test only**       | Local E2E helpers. Never ship or commit                        |
 
-`.env.local` is git-ignored. `VITE_*` values are embedded in the client bundle; the others are not.
+`.env.local` and `supabase/functions/.env` are git-ignored. `VITE_*` values are embedded in the
+client bundle; the others are not.
 
 ---
 
@@ -187,12 +197,14 @@ Run from `app/`. From the repo root, `make help` lists these as targets — `mak
 | Command                 | What it does                                                                |
 | ----------------------- | --------------------------------------------------------------------------- |
 | `npm run dev`           | Vite + API together (`concurrently`)                                        |
+| `npm run dev:all`       | Local Supabase + Vite + API + Edge Functions together                       |
 | `npm run build`         | Typecheck, build the SPA, compile the server → `dist/`, `dist-server/`      |
 | `npm start`             | Run the single Node process (serves `dist/` + `/api`)                       |
 | `npm run lint`          | ESLint                                                                      |
 | `npm run typecheck`     | `tsc --noEmit` for client and server                                        |
-| `npm run test:unit`     | Vitest (domain logic + geocode proxy)                                       |
+| `npm run test:unit`     | Vitest (domain logic)                                                       |
 | `npm run test:e2e`      | Playwright (boots the app against local Supabase)                           |
+| `npm run functions:serve` | Serve Supabase Edge Functions locally (needs local stack running)         |
 | `npm run db:reset`      | Re-apply migrations → clean, empty database (no seed)                       |
 | `npm run db:seed`       | Load the test fixture (`supabase/seeds/test.sql`) — needed before `db:test` |
 | `npm run db:seed:play`  | Load the fixture **plus** ~300 users / ~500 posts (`seeds/play.sql`)        |
@@ -214,8 +226,7 @@ make -C .. lint-sql                                     # SQL formatting check (
 npx playwright install chromium && npm run test:e2e     # end-to-end
 ```
 
-- **Unit (Vitest)** — post validation, TTL presets, deck/language helpers, the geocode proxy (auth,
-  validation, fixed upstream, error mapping, rate limit).
+- **Unit (Vitest)** — post validation, TTL presets, deck/language helpers.
 
 - **pgTAP** — deck filtering (reach/language/NSFW/expiry), RLS (users can't read each other's
   rows), and that no read RPC ever returns coordinates.
@@ -227,10 +238,17 @@ npx playwright install chromium && npm run test:e2e     # end-to-end
 
 ## Mapbox
 
-Address search calls the **Node API** (`POST /api/geocode`), which verifies the Supabase JWT,
-rate-limits per user, and calls Mapbox with `MAPBOX_SECRET_TOKEN`. Without a token, the endpoint
-returns `503` and the UI falls back to area-label-only posting — so the app is fully usable with no
-Mapbox account.
+Address search calls the authenticated Supabase Edge Function `geocode`
+([`app/supabase/functions/geocode/index.ts`](./app/supabase/functions/geocode/index.ts)), which
+verifies the caller's JWT, rate-limits per user, and calls Mapbox with `MAPBOX_SECRET_TOKEN`.
+
+- **Local:** put the token in `app/supabase/functions/.env` (copy `.env.example`) and run
+  `npm run functions:serve`.
+- **Hosted:** `npx supabase secrets set MAPBOX_SECRET_TOKEN=...`, then
+  `npx supabase functions deploy geocode`.
+
+Without a token, the function returns `503` and the UI falls back to area-label-only posting — so
+the app is fully usable with no Mapbox account.
 
 ---
 
@@ -258,13 +276,64 @@ Authenticated responses and coordinates are never cached — only the public she
 - **Posters are anonymous while browsing**: the deck and shortlist RPCs return no author handle at
   all, and a handle is revealed in a chat only after that person has replied.
 
-- **The Mapbox token is server-only.**
+- **The Mapbox token is server-only** (Supabase Edge Function secret).
 
-- The Node API's rate limiter is **in-memory and single-instance** — fine for local/single-node
-  use; swap for a shared store before scaling out.
+- The geocode Edge Function's rate limiter is **in-memory per isolate** — fine for local/playtest;
+  swap for a shared store before relying on it at scale.
 
 - TTL expiry is a `pg_cron` job, but reads also filter on `expires_at > now()`, so correctness
   never depends on cron.
+
+---
+
+## Production email (pre-launch runbook)
+
+Sign-in is **email-code only**, so email delivery is on the critical path: if SMTP fails, nobody can
+sign in. Local dev uses Mailpit; production must use a real transactional provider — Supabase's
+built-in SMTP is not for production.
+
+### Before launch
+
+1. **Domain + DNS.** Use a dedicated sending subdomain (e.g. `mail.yourdomain`) so its reputation is
+   isolated from the main domain. On Cloudflare, mail-related records (`MX`, `TXT`, DKIM `CNAME`s)
+   must be **DNS only** (grey cloud), never proxied.
+2. **Pick a provider** with SMTP credentials Supabase can use:
+   - **Resend** — simplest setup, free tier covers early sign-ins.
+   - **Postmark** — strong transactional/OTP deliverability, paid.
+   - **SES** — cheapest at scale; request production access early (sandbox exit can take days).
+   Check the provider's EU data-processing terms / region for GDPR.
+3. **Set DNS records from the provider:**
+   - **SPF** — exactly one `TXT` record (`v=spf1 include:... ~all`); never add a second.
+   - **DKIM** — all records the provider issues, DNS-only.
+   - **DMARC** — start permissive and watch aggregate reports:
+     `v=DMARC1; p=none; rua=mailto:dmarc@yourdomain`, then tighten to `p=quarantine` / `p=reject`
+     once aligned.
+   - Add any custom `MAIL FROM` / return-path record the provider requires.
+4. **Configure hosted Supabase Auth** (dashboard → Authentication → SMTP Settings / Emails). These
+   are **not** applied by `supabase db push` and live only in the hosted project:
+   - Custom SMTP: host, port (`587` STARTTLS), username, password, sender email on the verified
+     domain, sender name `Plateia`.
+   - `site_url` and `additional_redirect_urls` = the real production origin.
+   - Paste the branded template from
+     [`app/supabase/templates/magic_link.html`](./app/supabase/templates/magic_link.html) into the
+     Magic Link template (keep it **code-only — no link**; see `DESIGN.md` → _Deferred_).
+   - Raise the hosted **email rate limits** (the default `email_sent` is far too low for launch);
+     the `100` in `config.jsonc` is local-only so e2e does not exhaust it.
+   - If OTP expiry changes from one hour, update both `otp_expiry` and the template copy.
+
+### Verify before pointing users at it
+
+- Send real codes to Gmail, Outlook.com, iCloud and a corporate mailbox. Check inbox placement and
+  delivery latency (users are waiting on the code).
+- Check SPF, DKIM and DMARC alignment with mail-tester.com / MXToolbox / Google Postmaster Tools.
+- Confirm the code from the real email signs in on web and an installed PWA.
+- Watch the provider dashboard for bounces and complaints.
+
+### During an outage
+
+Supabase supports one SMTP config, so a provider outage blocks all sign-ins. Keep provider status
+pages bookmarked, monitor auth email failures / run a synthetic sign-in check (Milestone 3), and keep
+the swapping-in a backup provider's SMTP credentials documented and fast.
 
 ---
 
@@ -293,8 +362,10 @@ Authenticated responses and coordinates are never cached — only the public she
   Supabase and signs you out if the account is gone, so a **reload** returns you to `/login`. (On
   an older build, clear the site's `localStorage` once.)
 
-- **Geocode returns 503** — `MAPBOX_SECRET_TOKEN` is unset. That's expected; use area labels
-  instead.
+- **Geocode returns 503** — `MAPBOX_SECRET_TOKEN` is unset in the Edge Function. Set it in
+  `app/supabase/functions/.env` and run `npm run functions:serve` (local), or
+  `npx supabase secrets set MAPBOX_SECRET_TOKEN=...` + deploy (hosted). That's expected; use area
+  labels instead.
 
 - **E2E refuses to run** — it only runs against local Supabase (`127.0.0.1` / `localhost`).
 

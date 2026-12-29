@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(13);
+  plan(14);
 -- act as the seeded viewer
 SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
@@ -171,6 +171,10 @@ SELECT
   public.start_chat(p.id)
 FROM
   picks p;
+SELECT
+  is(public.count_my_interested(),
+    0,
+    'starting chats clears the shortlist badge');
 -- A thread only appears in the list once it carries a message.
 INSERT INTO public.messages(thread_id, sender_id, body)
 SELECT

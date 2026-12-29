@@ -157,7 +157,11 @@ export const api = {
   },
 
   // chat ---------------------------------------------------------------------
-  startChat: (postId: string) => rpc<string>('start_chat', { p_post_id: postId }),
+  startChat: async (postId: string) => {
+    const threadId = await rpc<string>('start_chat', { p_post_id: postId });
+    notifyInterestedChanged();
+    return threadId;
+  },
   getMyThreads: async (opts?: {
     limit?: number;
     cursor?: string | null;

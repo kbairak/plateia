@@ -1,113 +1,91 @@
 # Roadmap: taking Plateia public
 
-Three milestones, in order. Each one is independently shippable — you can stop after any of them
-and still have a real product in front of real people.
+Five stages, in order: **M0 preparation → M1 private beta → M2 public PWA → M3 dev & moderation
+tools → M4 mobile launch**. Each stage is independently useful — you can stop after any one and
+still have a real product in front of real people.
 
 **Prices are indicative (late 2026) and worth re-checking before you commit.** They're listed so
 the _shape_ of the cost is visible: what's one-off, what recurs, and what scales with usage.
 
 ## Where the project stands today
 
-|         |                                                                                                       |
-| ------- | ----------------------------------------------------------------------------------------------------- |
-| App     | Vite + React SPA, React Router, Tailwind v4, `vite-plugin-pwa` (offline shell, `display: standalone`) |
-| API     | One Node/Express process serving the built SPA **and** `/api/geocode` (same origin, no CORS)          |
-| Backend | Supabase: Postgres + PostGIS, Auth (**email code only**), Realtime, RLS on every table                |
-| Data    | 9 migrations, RLS-enforced, coordinates never leave the server                                        |
-| Tests   | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e) — `make check`, `make db-test`, `make e2e`            |
-| Gaps    | No git repo yet, no CI, no account deletion, no moderation UI, email is local-only (Mailpit)          |
+|         |                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| App     | Vite + React SPA, React Router, Tailwind v4, `vite-plugin-pwa` (offline shell, `display: standalone`)    |
+| API     | One Node/Express process serving the SPA + `/api/health`; geocode is a Supabase Edge Function |
+| Backend | Supabase: Postgres + PostGIS, Auth (**email code only**), Realtime, RLS on every table                   |
+| Data    | 9 migrations, RLS-enforced, coordinates never leave the server                                           |
+| Tests   | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e) — `make check`, `make db-test`, `make e2e`               |
+| Gaps    | No account deletion, no moderation UI, email is local-only (Mailpit)                                      |
 
 ---
 
-# Milestone 0 — prerequisites (do these before anything else)
+# Milestone 0 — preparation (do these before anything else)
 
-Not a launch milestone, but nothing in M1 works without them.
+Foundations before a private beta. Nothing in M1 works without them.
 
-- [ ] **Put it in git and push to GitHub.** There is no repository yet, which blocks CI, preview
-      deploys, and any sane rollback. `git init`, add a `.gitignore` check (`app/.env.local` must
-      not be committed), push.
+- [x] **Put it in git and push to GitHub.** Blocks CI, preview deploys, and any sane rollback.
+      `git init`, add a `.gitignore` check (`app/.env.local` must not be committed), push.
 
-- [ ] **CI** (already a README todo): on push run `make lint`, `make typecheck`, `make test`,
+- [x] **CI** (already a README todo): on push run `make lint`, `make typecheck`, `make test`,
       `make db-seed && make db-test`, `make e2e`.
+
+- [ ] **Domain + DNS.** Buy the domain, put DNS on Cloudflare (free), and pick a dedicated sending
+      subdomain (e.g. `mail.yourdomain`) for email reputation.
 
 - [ ] **Real email delivery.** Local uses Mailpit. Supabase's built-in SMTP is explicitly not for
       production, so configure custom SMTP (Resend / Postmark / SES) and set SPF, DKIM and DMARC
       for the domain. **Sign-in is email-code only, so this is on the critical path — if email
-      fails, nobody can sign in.**
+      fails, nobody can sign in, beta included.**
+  - [x] Branded code-only email template (`app/supabase/templates/magic_link.html`).
 
-- [ ] **Legal & compliance** (EU/Greece, so GDPR applies): - [ ] Privacy policy and a short
-      acceptable-use policy (DESIGN already calls for one). - [ ] **Account deletion** — required
-      by GDPR _and_ by Apple. Today nothing deletes a user. - [ ] Data retention: expired posts are
-      flipped to `expired` but never purged. Decide a window and add a cron job (`pg_cron` is
-      already available; `expire_posts()` exists). - [ ] A moderation contact address, published.
+  - [x] Production email runbook + verify/outage checklist (`README.md` → _Production email_).
 
-- [ ] **Moderation tooling, at least minimal.** Reports already queue to `public.reports` and
-      blocking works, but there's no way to act on a report. App Store review will ask about this
-      for user-generated content.
+  - [ ] Blocked on domain, DNS and hosted Supabase: provider account, SPF/DKIM/DMARC records,
+        hosted SMTP config and rate limits, real mailbox delivery tests.
 
 - [ ] **Pick the Supabase region** close to your users (`eu-central`) — it can't be changed later
-      without a migration.
+      without a migration. Create the project in M1.
 
 ---
 
-# Milestone 1 — public PWA ("save to home screen")
+# Milestone 1 — private beta
 
-**Goal:** a stranger with the URL can install the app, sign in with an emailed code, post, swipe,
-chat — and you can ship updates without breaking them.
+**Goal:** you and a couple of friends use the real deployed app — sign in with an emailed code,
+post, swipe, chat — and give feedback. No public signup, install prompt, push or moderation console
+yet.
 
-### Steps
+## Steps
 
-1. **Domain + DNS.** Buy the domain, put DNS on Cloudflare (free), point it at the host.
-
-2. **Hosting.** Deploy the same-origin setup: static `dist/` + the Node process serving `/api`.
+1. **Hosting.** Deploy the same-origin setup: static `dist/` + the Node process serving `/api`.
    Options and their trade-offs are in the cost table.
 
-3. **Production Supabase.** Create the project, `supabase link`, apply migrations
+2. **Production Supabase.** Create the project in `eu-central`, `supabase link`, apply migrations
    (`supabase db push`). Set `auth.site_url` and `auth.additional_redirect_urls` to the real domain
-   in `supabase/config.jsonc` — they currently point at `localhost:5178`, and this is exactly the
-   class of bug you already hit locally with the magic-link port.
+   in the hosted project — they currently point at `localhost:5178`, and this is exactly the class
+   of bug you already hit locally with the magic-link port.
 
-4. **Production env vars.** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`,
-   `SUPABASE_ANON_KEY`, `MAPBOX_SECRET_TOKEN`, `PORT`. Only `VITE_*` reaches the browser.
+3. **Production env vars.** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `PORT`. Only `VITE_*`
+   reaches the browser.
 
-5. **Mapbox** account + a token for the server. Geocoding is optional (the UI degrades to area
-   labels), but it's the difference between "pin my street" and "type Exarchia".
+4. **Mapbox + geocode Edge Function.** Mapbox account + secret token; set it with
+   `npx supabase secrets set MAPBOX_SECRET_TOKEN=...` and deploy `npx supabase functions deploy
+   geocode`. Geocoding is optional (the UI degrades to area labels), but it's the difference between
+   "pin my street" and "type Exarchia".
 
-6. **The install prompt** (README todo). Detect app mode via
-   `matchMedia('(display-mode: standalone)')` / `navigator.standalone`, branch per platform
-   (`beforeinstallprompt` on Chromium, Share-sheet instructions on iOS), and remember dismissal in
-   `localStorage`.
+5. **Invite-only gate (optional for playtest).** Restrict signups to an allowlist (e.g. Supabase
+   `before_user_created` hook or allowlist table/RPC checked before profile creation), so only
+   invited testers can create accounts. Can be skipped when only sharing with a couple of friends.
 
-7. **Web push notifications** — in M1 because they're free and they're the point of installing on
-   Android. The work:
-   - **Service worker refactor.** `vite.config.ts` uses `vite-plugin-pwa` in its default
-     `generateSW` mode, which can't host `push` / `notificationclick` handlers. Switch to
-     `strategies: 'injectManifest'` with a custom `src/sw.ts`, keeping the existing precache globs,
-     `navigateFallback` and the `/api/` denylist.
-   - **`push_subscriptions` table** — `user_id`, `endpoint`, `p256dh`, `auth`, `platform`,
-     `created_at`, `last_seen`; RLS for the owner, service role for the sender. One row per device.
-   - **Sender** — a Supabase Database Webhook on `messages` INSERT → the Node API → `web-push` with
-     VAPID keys. The API gains a shared-secret-guarded route and the service role key.
-   - **Permission UX** — must come from a tap (a Settings toggle), so **on iOS gate it on being
-     installed**: in a Safari tab `Notification` is undefined and no request is possible.
-   - **Deep link + badge** — the payload carries the thread id so `notificationclick` opens
-     `/chats/<id>`, and `setAppBadge()` reuses `countUnreadThreads()`.
-   - Gotchas: Safari **revokes the entire subscription** if a push doesn't end in a visible
-     notification; never notify the sender; suppress when the recipient has that thread open; prune
-     `410 Gone` endpoints; previews show on the lock screen, so offer a "hide preview" setting.
+6. **Retention purge.** Pick a window for expired posts (e.g. 30 days after expiry) and add a
+   `pg_cron` purge job — `expire_posts()` exists, but nothing deletes rows yet.
 
-8. **PWA hygiene.** Real icons (`scripts/gen-icons.mjs` generates them; replace with a designed
-   set), `name`/`short_name`/`theme_color`/`background_color`, a proper 404, and an offline story
-   that degrades gracefully rather than showing stale data.
+7. **Backups.** Turn on Supabase daily backups and _test a restore once_. An untested backup is a
+   rumour.
 
-9. **Rate limiting that survives more than one instance.** `server/lib/rateLimit.ts` is in-memory
-   and single-instance — fine for one box, wrong the moment you scale. Move it to a shared store.
-
-10. **Backups.** Turn on Supabase daily backups and _test a restore once_. An untested backup is a
-    rumour.
-
-11. **Smoke-test the real thing:** sign in on a real phone, install it, post, chat, get a
-    notification, expire a post.
+8. **Beta smoke-test:** sign in on a real phone with a real emailed code, post, swipe, chat, expire
+   a post; check deliverability and latency. Collect feedback. (Single-instance rate limiting is
+   fine for beta; shared store comes in M2.)
 
 ### Deployment & versioning strategy
 
@@ -135,23 +113,137 @@ chat — and you can ship updates without breaking them.
 
 ### Costs (Milestone 1)
 
-| Item                      | One-off     | Recurring      | Notes                                                                                                   |
-| ------------------------- | ----------- | -------------- | ------------------------------------------------------------------------------------------------------- |
-| Domain                    | ~$12/yr     | —              | `.com`; `.app`/`.dev` similar and force HTTPS                                                           |
-| DNS/CDN/WAF               | —           | $0             | Cloudflare free tier                                                                                    |
-| **Supabase Pro**          | —           | **$25/mo**     | Free tier (500 MB) _pauses after 7 days idle_ and has no backups — not launchable                       |
-| API + static hosting      | —           | $5–10/mo       | Fly.io ~$2–5 for a small always-on box; Render Starter $7; Railway $5 credit + usage; Hetzner CX22 ~$4  |
-| Transactional email       | —           | $0 → $20/mo    | Resend free 3,000/mo (100/day); Postmark $15/mo for 10k; SES ~$0.10/1,000. **Every sign-in sends one.** |
-| Mapbox geocoding          | —           | $0             | Free tier covers ~100k requests/mo; usage-based beyond                                                  |
-| Web push (VAPID)          | —           | $0             | FCM free, and web push needs **no** Apple Developer Program                                              |
-| Error tracking (optional) | —           | $0             | Sentry free tier                                                                                        |
-| **Total**                 | **~$12/yr** | **~$30–45/mo** | ~$370–550/yr                                                                                            |
+| Item                 | One-off     | Recurring      | Notes                                                                                                   |
+| -------------------- | ----------- | -------------- | ------------------------------------------------------------------------------------------------------- |
+| Domain               | ~$12/yr     | —              | `.com`; `.app`/`.dev` similar and force HTTPS                                                           |
+| DNS/CDN/WAF          | —           | $0             | Cloudflare free tier                                                                                    |
+| **Supabase Pro**     | —           | **$25/mo**     | Free tier (500 MB) _pauses after 7 days idle_ and has no backups — not launchable                       |
+| API + static hosting | —           | $5–10/mo       | Fly.io ~$2–5 for a small always-on box; Render Starter $7; Railway $5 credit + usage; Hetzner CX22 ~$4  |
+| Transactional email  | —           | $0 → $20/mo    | Resend free 3,000/mo (100/day); Postmark $15/mo for 10k; SES ~$0.10/1,000. **Every sign-in sends one.** |
+| Mapbox geocoding     | —           | $0             | Free tier covers ~100k requests/mo; usage-based beyond                                                  |
+| **Total**            | **~$12/yr** | **~$30–45/mo** | ~$370–550/yr                                                                                            |
 
 Hidden costs: a weekend of DNS/TLS/SMTP debugging, and ongoing moderation time.
 
 ---
 
-# Milestone 2 — Capacitor + app stores
+# Milestone 2 — public PWA ("save to home screen")
+
+**Goal:** a stranger with the URL can install the app, sign in with an emailed code, post, swipe,
+chat — with the install prompt, push notifications and multi-instance rate limiting live.
+
+## Steps
+
+1. **Moderation basics.** Reports already queue to `public.reports`, and three distinct reports
+   auto-hide a post (`hidden_at`); blocking works. Until the M3 console exists, the operator
+   reviews reports manually in Supabase Studio/SQL and acts as needed. App Store compliance
+   comes in M4.
+
+2. **The install prompt** (README todo). Detect app mode via
+   `matchMedia('(display-mode: standalone)')` / `navigator.standalone`, branch per platform
+   (`beforeinstallprompt` on Chromium, Share-sheet instructions on iOS), and remember dismissal in
+   `localStorage`.
+
+3. **Web push notifications** — free, and the point of installing on Android. The work:
+   - **Service worker refactor.** `vite.config.ts` uses `vite-plugin-pwa` in its default
+     `generateSW` mode, which can't host `push` / `notificationclick` handlers. Switch to
+     `strategies: 'injectManifest'` with a custom `src/sw.ts`, keeping the existing precache globs,
+     `navigateFallback` and the `/api/` denylist.
+
+   - **`push_subscriptions` table** — `user_id`, `endpoint`, `p256dh`, `auth`, `platform`,
+     `created_at`, `last_seen`; RLS for the owner, service role for the sender. One row per device.
+
+   - **Sender** — a Supabase Database Webhook on `messages` INSERT → the Node API → `web-push` with
+     VAPID keys. The API gains a shared-secret-guarded route and the service role key.
+
+   - **Permission UX** — must come from a tap (a Settings toggle), so **on iOS gate it on being
+     installed**: in a Safari tab `Notification` is undefined and no request is possible.
+
+   - **Deep link + badge** — the payload carries the thread id so `notificationclick` opens
+     `/chats/<id>`, and `setAppBadge()` reuses `countUnreadThreads()`.
+
+   - Gotchas: Safari **revokes the entire subscription** if a push doesn't end in a visible
+     notification; never notify the sender; suppress when the recipient has that thread open; prune
+     `410 Gone` endpoints; previews show on the lock screen, so offer a "hide preview" setting.
+
+4. **PWA hygiene.** Real icons (`scripts/gen-icons.mjs` generates them; replace with a designed
+   set), `name`/`short_name`/`theme_color`/`background_color`, a proper 404, and an offline story
+   that degrades gracefully rather than showing stale data.
+
+5. **Rate limiting that survives more than one instance.** The geocode Edge Function's token bucket
+   (`supabase/functions/geocode/index.ts`) is in-memory per isolate — fine for local/playtest, wrong
+   once multiple instances handle requests. Move it to a shared store.
+
+6. **Public smoke-test:** sign in on a real phone, install it, post, chat, get a notification,
+   expire a post.
+
+### Costs (Milestone 2)
+
+| Item                     | One-off | Recurring | Notes                                                       |
+| ------------------------ | ------- | --------- | ----------------------------------------------------------- |
+| Web push (VAPID)         | —       | $0        | FCM free, and web push needs **no** Apple Developer Program |
+| **Total (on top of M1)** | —       | **$0/mo** | No new required recurring costs                             |
+
+---
+
+# Milestone 3 — dev & moderation tools
+
+**Goal:** know when something breaks before users tell you, ship a fix in minutes, and act on
+reports without SQL.
+
+### Steps
+
+1. **Moderation console.** Replace manual Supabase Studio review: report queue from
+   `public.reports`, hide/remove/restore posts, suspend/ban/restore accounts, audit trail of
+   moderator actions.
+
+2. **Error tracking** (Sentry or equivalent) on both the SPA and the Node API, with **release
+   tags** tied to the deployed commit and **source maps uploaded at build time** — otherwise stack
+   traces are useless.
+
+3. **Uptime + alerting** on the API and a synthetic sign-in check. Sign-in is the one flow where
+   failure is total, so alert on it explicitly.
+
+4. **Product analytics** (PostHog or similar): sign-in success rate, onboarding completion, deck →
+   interest → chat funnel. Keep it privacy-respecting — **EU traffic generally needs consent for
+   analytics**, which the app doesn't need today because it only uses `localStorage`; add consent
+   UX before enabling it.
+
+5. **Structured logs** from the API (the geocode Edge Function already logs upstream failures without
+   the query or token — keep that discipline).
+
+6. **Feature flags + kill switches** so a broken feature can be turned off without a deploy.
+
+7. **Performance budgets**: the deck query is specified at p95 < 300 ms and chat delivery < 1 s in
+   `DESIGN.md`. Measure them rather than hoping.
+
+8. **Session replay** for the fiddly UI bugs (opt-in, masked inputs).
+
+### Deployment & versioning strategy
+
+- **Progressive delivery:** feature flags on for 1% → 10% → 100%, with a kill switch that doesn't
+  require a release.
+
+- **Every deploy is a release** in the error tracker, so regressions are attributable to a commit.
+
+- **Error budgets:** if the error rate crosses a threshold, stop shipping features and fix.
+
+- **Alerts that page a human** should be few and meaningful: sign-in failures, 5xx rate, DB
+  connection saturation, email delivery failures. Everything else is a dashboard, not a page.
+
+### Costs (Milestone 3)
+
+| Item                        | Recurring    | Notes                                       |
+| --------------------------- | ------------ | ------------------------------------------- |
+| Error tracking              | $0 → $26/mo  | Sentry free 5k errors/mo; Team ~$26         |
+| Product analytics           | $0 → usage   | PostHog free 1M events/mo, then metered     |
+| Uptime monitoring           | $0 → $10/mo  | Free tiers cover a handful of checks        |
+| Log retention               | $0 → $10/mo  | Axiom/Grafana Cloud free tiers are generous |
+| **Total (on top of M1+M2)** | **$0–45/mo** |                                             |
+
+---
+
+# Milestone 4 — mobile launch (Capacitor + app stores)
 
 **Goal:** the same app in Google Play and the App Store, with a release process that doesn't fork
 the codebase.
@@ -174,19 +266,18 @@ the codebase.
 5. **Native polish:** splash screen, status bar, safe areas (the web layout already handles
    `env(safe-area-inset-bottom)`), hardware back button, and _no_ browser chrome.
 
-6. **Swap the push transport to native.** Web push from Milestone 1 keeps working, but a wrapped app
-   should send through **APNs and FCM** for reliable background delivery, badge counts and
+6. **Swap the push transport to native.** Web push from Milestone 2 keeps working, but a wrapped
+   app should send through **APNs and FCM** for reliable background delivery, badge counts and
    notification actions. The `push_subscriptions` table and the trigger stay; only the token format
-   and the sender change.
-   This is a real feature, not a checkbox: it needs server-side sending, token storage, and a
-   notification-permission prompt that respects the user.
+   and the sender change. This is a real feature, not a checkbox: it needs server-side sending,
+   token storage, and a notification-permission prompt that respects the user.
 
 7. **Store compliance for user-generated content** — this is the part that gets apps rejected:
    - a way to **report** content (exists) and a way to **block** users (exists),
 
-   - a **moderation process** and a contact (see Milestone 0),
+   - a **moderation process** and a contact (exists from M2/M3),
 
-   - **account deletion in-app** (Apple requires it),
+   - **account deletion in-app** (exists from M2; Apple requires it),
 
    - an age rating that reflects self-declared NSFW content,
 
@@ -215,7 +306,7 @@ the codebase.
 - **Versioning:** semver for the web app, with `versionCode`/`CFBundleVersion` bumped per store
   release; tag the commit that produced each store build.
 
-### Costs (Milestone 2)
+### Costs (Milestone 4)
 
 | Item                         | One-off | Recurring          | Notes                                                         |
 | ---------------------------- | ------- | ------------------ | ------------------------------------------------------------- |
@@ -225,61 +316,10 @@ the codebase.
 | GitHub Actions macOS runners | —       | $0 → usage         | Free for public repos; macOS minutes are 10× Linux on private |
 | Native push transport        | —       | $0                 | APNs included with the Apple account; FCM free                |
 | OTA live updates (optional)  | —       | $0–30/mo           | Capgo ~$12–30; self-hosted ~$0; Appflow ~$99                  |
-| **Total (on top of M1)**     | **$25** | **~$8–40/mo**      |                                                               |
+| **Total (on top of M1–M3)**  | **$25** | **~$8–40/mo**      |                                                               |
 
 Hidden costs: app review latency (days per round), likely one or two rejections on UGC policy, and
 the ongoing burden of two more release pipelines.
-
----
-
-# Milestone 3 — dev tools, bugs and monitoring
-
-**Goal:** know when something breaks before users tell you, and be able to ship a fix in minutes.
-
-### Steps
-
-1. **Error tracking** (Sentry or equivalent) on both the SPA and the Node API, with **release
-   tags** tied to the deployed commit and **source maps uploaded at build time** — otherwise stack
-   traces are useless.
-
-2. **Uptime + alerting** on the API and a synthetic sign-in check. Sign-in is the one flow where
-   failure is total, so alert on it explicitly.
-
-3. **Product analytics** (PostHog or similar): sign-in success rate, onboarding completion, deck →
-   interest → chat funnel. Keep it privacy-respecting — **EU traffic generally needs consent for
-   analytics**, which the app doesn't need today because it only uses `localStorage`.
-
-4. **Structured logs** from the API (the geocode proxy already logs upstream failures without the
-   query or token — keep that discipline).
-
-5. **Feature flags + kill switches** so a broken feature can be turned off without a deploy.
-
-6. **Performance budgets**: the deck query is specified at p95 < 300 ms and chat delivery < 1 s in
-   `DESIGN.md`. Measure them rather than hoping.
-
-7. **Session replay** for the fiddly UI bugs (opt-in, masked inputs).
-
-### Deployment & versioning strategy
-
-- **Progressive delivery:** feature flags on for 1% → 10% → 100%, with a kill switch that doesn't
-  require a release.
-
-- **Every deploy is a release** in the error tracker, so regressions are attributable to a commit.
-
-- **Error budgets:** if the error rate crosses a threshold, stop shipping features and fix.
-
-- **Alerts that page a human** should be few and meaningful: sign-in failures, 5xx rate, DB
-  connection saturation, email delivery failures. Everything else is a dashboard, not a page.
-
-### Costs (Milestone 3)
-
-| Item                        | Recurring    | Notes                                       |
-| --------------------------- | ------------ | ------------------------------------------- |
-| Error tracking              | $0 → $26/mo  | Sentry free 5k errors/mo; Team ~$26         |
-| Product analytics           | $0 → usage   | PostHog free 1M events/mo, then metered     |
-| Uptime monitoring           | $0 → $10/mo  | Free tiers cover a handful of checks        |
-| Log retention               | $0 → $10/mo  | Axiom/Grafana Cloud free tiers are generous |
-| **Total (on top of M1+M2)** | **$0–45/mo** |                                             |
 
 ---
 
@@ -298,8 +338,8 @@ Scale drivers, in order of when they'll bite: **emails sent** (one per sign-in),
 
 # Risks worth naming now
 
-- **Email deliverability is a launch blocker.** Code-only sign-in means no SMTP, no users. Set up
-  SPF/DKIM/DMARC early and monitor bounces.
+- **Email deliverability is a launch blocker.** Code-only sign-in means no SMTP, no users — beta
+  included. Set up SPF/DKIM/DMARC early and monitor bounces.
 
 - **App Store review of user-generated content.** Reports and blocking exist, but without a
   moderation process this is the most likely rejection.
@@ -308,10 +348,10 @@ Scale drivers, in order of when they'll bite: **emails sent** (one per sign-in),
   not after the first incident.
 
 - **Rate limiting is single-instance today.** It silently stops protecting you the moment you run
-  two.
+  two (fixed in M2).
 
 - **`expires_at` filtering is correct, but expired rows accumulate forever.** Fine at 10k posts,
-  not forever.
+  not forever — purge job lands by M1/M2.
 
 - **The NSFW self-tag relies on reports.** That's a deliberate product decision (see `DESIGN.md`),
   but it's also a store-review and trust-and-safety liability — plan the reactive path.

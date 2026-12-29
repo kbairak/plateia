@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(7);
+  plan(9);
 -- Viewer swipes interested and starts a chat on the author's post.
 SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
@@ -23,6 +23,10 @@ SELECT
         SELECT
           id
         FROM target), 'interested'), 'viewer swipes interested');
+SELECT
+  is(public.count_my_interested(),
+    1,
+    'shortlist badge counts an unacted swipe');
 -- The shortlist reports whether a thread already exists for the post.
 SELECT
   is((
@@ -43,6 +47,10 @@ SELECT
         SELECT
           id
         FROM target)), 'viewer starts chat');
+SELECT
+  is(public.count_my_interested(),
+    0,
+    'starting a chat clears the shortlist badge');
 SELECT
   is((
       SELECT
