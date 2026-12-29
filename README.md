@@ -137,10 +137,10 @@ The first sign-in goes through onboarding (display name, area, languages), then 
 `npm run db:reset` deliberately **does not** seed: it reapplies the migrations and leaves a
 completely empty database. There are two seeds, loaded on demand:
 
-| Seed                   | File                                    | Contents                                                                                                                                 |
-| ---------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Seed                   | File                                         | Contents                                                                                                                                                                  |
+| ---------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run db:seed`      | `supabase/seeds/test.sql` + `push_local.sql` | The small deterministic fixture the pgTAP suite is written against: two named users (`martha`, `you`) + 8 posts, at fixed ids, plus the local-only Vault dispatch config. |
-| `npm run db:seed:play` | the above **+** `seeds/play.sql`        | Adds ~300 synthetic users (`user001`…`user300`, all password `password123`) across 8 of Greece's largest cities, plus ~500 filler posts. |
+| `npm run db:seed:play` | the above **+** `seeds/play.sql`             | Adds ~300 synthetic users (`user001`…`user300`, all password `password123`) across 8 of Greece's largest cities, plus ~500 filler posts.                                  |
 
 ```bash
 npm run db:seed          # test fixture only — run this before `db:test`
@@ -280,23 +280,31 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 
 - **Local setup:**
   1. `npm run vapid:generate` once. Put the public key in `app/.env.local` as
-     `VITE_VAPID_PUBLIC_KEY` and both keys in `app/supabase/functions/.env` as
-     `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (plus `VAPID_SUBJECT` and
+     `VITE_VAPID_PUBLIC_KEY` and both keys in `app/supabase/functions/.env` as `VAPID_PUBLIC_KEY` /
+     `VAPID_PRIVATE_KEY` (plus `VAPID_SUBJECT` and
      `PUSH_DISPATCH_SECRET=local-dev-push-dispatch-secret`).
+
   2. `make db-fresh` seeds `push_dispatch_url` / `push_dispatch_secret` into local Vault via
      `supabase/seeds/push_local.sql` (URL defaults to `host.docker.internal:54321`).
+
   3. `make up` and run `npm run functions:serve` if not already part of `make up`.
+
 - **Hosted one-time setup:**
   - Generate permanent production VAPID keys once; back them up. Treat them as permanent: changing
     them invalidates every existing subscription.
+
   - Add the public key as the GitHub Actions secret `VITE_VAPID_PUBLIC_KEY`.
-  - From `app/`: `npx supabase secrets set PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=...
-    VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:noreply@getplateia.com --yes`.
-  - Create hosted Vault secrets `push_dispatch_url =
-    https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/push-dispatch` and
+
+  - From `app/`:
+    `npx supabase secrets set PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:noreply@getplateia.com --yes`.
+
+  - Create hosted Vault secrets
+    `push_dispatch_url = https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/push-dispatch` and
     `push_dispatch_secret` equal to `PUSH_DISPATCH_SECRET`.
+
   - Deploy functions (`supabase functions deploy --remote=... --use-api`; CI also deploys
     `push-dispatch` with `--no-verify-jwt`, and the handler validates `x-push-secret` itself).
+
 - **Troubleshooting:** missing Vault entries or function secrets make the trigger a harmless no-op
   and `push-dispatch` return 503/401/403 rather than failing message inserts.
 
@@ -353,8 +361,8 @@ Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Ed
 - Supabase Auth `site_url` and `additional_redirect_urls` must include
   `https://app.getplateia.com`.
 
-- Deploy the Edge Functions separately: `npx supabase secrets set MAPBOX_SECRET_TOKEN=...
-  PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=... --yes`
+- Deploy the Edge Functions separately:
+  `npx supabase secrets set MAPBOX_SECRET_TOKEN=... PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=... --yes`
   then `npx supabase functions deploy geocode` and
   `npx supabase functions deploy push-dispatch --no-verify-jwt`.
 
@@ -496,7 +504,7 @@ _Deferred_.
 
 ### Correctness & housekeeping
 
-- [ ] **Add CI.** There is no `.github/workflows` at all. On push: `make lint`, `make typecheck`,
+- [x] **Add CI.** There is no `.github/workflows` at all. On push: `make lint`, `make typecheck`,
       `make test`, `make db-seed && make db-test`, `make e2e`.
 
 - [ ] **Make a pin removable.** `upsert_my_profile` does
@@ -512,8 +520,8 @@ _Deferred_.
 - [ ] **`src/lib/supabase/database.types.ts` is unused.** Nothing imports it — either wire it up or
       stop generating it.
 
-- [x] Change expiration granularity: presets now run `5m · 30m · 1h · 3h · 6h · 12h · 1d · 3d · 7d · 14d · 30d`
-      (default/max 7d).
+- [x] Change expiration granularity: presets now run
+      `5m · 30m · 1h · 3h · 6h · 12h · 1d · 3d · 7d · 14d · 30d` (default/max 7d).
 
 ### Product
 
@@ -535,7 +543,7 @@ _Deferred_.
 - [ ] **Moderation review UI.** Reports already queue to `public.reports`; there is no screen to
       act on them.
 
-- [ ] Landing page
+- [x] Landing page
 
 - [ ] Localization
 

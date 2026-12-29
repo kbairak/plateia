@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase/client';
+import {
+  clearPendingLogin,
+  readPendingLogin,
+  savePendingLogin,
+} from '../lib/auth/pendingLogin';
 import { useAuth } from '../app/AuthProvider';
 import { Banner, Button, TextField } from '../components/ui';
 
@@ -18,9 +23,10 @@ import { Banner, Button, TextField } from '../components/ui';
  */
 export default function Login() {
   const { session, loading } = useAuth();
-  const [email, setEmail] = useState('');
+  const [initialPending] = useState(() => readPendingLogin(window.localStorage));
+  const [email, setEmail] = useState(initialPending?.email ?? '');
   const [code, setCode] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [step, setStep] = useState<'email' | 'code'>(initialPending ? 'code' : 'email');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -29,16 +35,19 @@ export default function Login() {
 
   async function sendCode() {
     setError(null);
-    if (!email.includes('@')) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail.includes('@')) {
       setError('Enter a valid email address.');
       return;
     }
     setBusy(true);
-    const { error: err } = await supabase.auth.signInWithOtp({ email: email.trim() });
+    const { error: err } = await supabase.auth.signInWithOtp({ email: trimmedEmail });
     setBusy(false);
     if (err) {
       setError('Could not send the code. Check the address and try again.');
     } else {
+      savePendingLogin(window.localStorage, trimmedEmail);
+      setEmail(trimmedEmail);
       setCode('');
       setStep('code');
     }
@@ -56,7 +65,11 @@ export default function Login() {
     setBusy(false);
     // On success onAuthStateChange flips the session and the guard above routes
     // to the deck, so there is nothing to do here.
-    if (err) setError('That code is wrong or has expired. Request a new one and try again.');
+    if (err) {
+      setError('That code is wrong or has expired. Request a new one and try again.');
+    } else {
+      clearPendingLogin(window.localStorage);
+    }
   }
 
   return (
@@ -85,6 +98,7 @@ export default function Login() {
             type="button"
             className="text-xs font-semibold text-teal-700"
             onClick={() => {
+              clearPendingLogin(window.localStorage);
               setStep('email');
               setCode('');
               setError(null);

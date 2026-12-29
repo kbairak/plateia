@@ -54,6 +54,26 @@ test('signs in with an emailed code — the email carries no link', async ({ pag
   await expect(page.getByLabel('Display name')).toHaveValue(email.split('@')[0]);
 });
 
+test('reopening the login page keeps the pending email and code step', async ({ page }) => {
+  const email = `code-resume-${Date.now()}@example.com`;
+
+  await page.goto('/login');
+  await page.getByPlaceholder('you@example.com').fill(email);
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByPlaceholder('6-digit code')).toBeVisible();
+
+  // Leaving and returning to the app (same browser context) should not force a
+  // new email or a second code email.
+  await page.reload();
+  await expect(page.getByPlaceholder('6-digit code')).toBeVisible();
+  await expect(page.getByText(`We emailed a code to ${email}`)).toBeVisible();
+
+  const code = await latestCodeFor(email);
+  await page.getByPlaceholder('6-digit code').fill(code);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/onboarding/, { timeout: 15_000 });
+});
+
 test('a wrong code is rejected and leaves you on the code step', async ({ page }) => {
   const email = `code-bad-${Date.now()}@example.com`;
 
