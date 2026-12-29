@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { MyPost } from '../lib/types';
 import { expiryLabel } from '../lib/domain/posts';
 import { labelForLanguage } from '../lib/domain/languages';
-import { Banner, Button, EmptyState, Splash } from '../components/ui';
+import { isMobileDevice } from '../lib/pwa/installPrompt';
+import {
+  currentPushAvailability,
+  enableNotifications,
+  shouldPromptNotificationsAfterFirstPost,
+} from '../lib/push/notifications';
+import { Banner, Button, EmptyState, Sheet, Splash } from '../components/ui';
 
 export default function MyPosts() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [justPublished] = useState(
+    () => Boolean((location.state as { justPublished?: boolean } | null)?.justPublished),
+  );
   const [posts, setPosts] = useState<MyPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -28,6 +41,55 @@ export default function MyPosts() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Consume the just-published navigation state so a back/reload cannot show
+  // the first-post notification prompt again.
+  useEffect(() => {
+    if (!justPublished) return;
+    navigate('/posts/mine', { replace: true, state: null });
+  }, [justPublished, navigate]);
+
+  useEffect(() => {
+    if (loading || !justPublished || posts.length !== 1) return;
+    const availability = currentPushAvailability();
+    const mobile = isMobileDevice({
+      userAgent: navigator.userAgent,
+      userAgentData: (navigator as Navigator & { userAgentData?: { mobile?: boolean } })
+        .userAgentData,
+      maxTouchPoints: navigator.maxTouchPoints,
+    });
+    if (
+      shouldPromptNotificationsAfterFirstPost({
+        postCount: posts.length,
+        mobile,
+        availability,
+        permission: 'Notification' in window ? Notification.permission : null,
+      })
+    ) {
+      setShowNotificationPrompt(true);
+    }
+  }, [loading, justPublished, posts.length]);
+
+  function dismissNotificationPrompt() {
+    setShowNotificationPrompt(false);
+    setNotificationError(null);
+  }
+
+  async function turnOnNotifications() {
+    setNotificationBusy(true);
+    setNotificationError(null);
+    const result = await enableNotifications();
+    setNotificationBusy(false);
+    if (result.ok) {
+      setShowNotificationPrompt(false);
+      return;
+    }
+    if (result.reason === 'denied') {
+      setNotificationError('Notifications are blocked in your browser settings.');
+    } else {
+      setNotificationError('Could not turn on notifications. Try again.');
+    }
+  }
 
   async function close(postId: string) {
     setBusyId(postId);
@@ -53,6 +115,33 @@ export default function MyPosts() {
       </div>
 
       {error && <div className="mb-3"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
+
+      <Sheet open={showNotificationPrompt} onClose={dismissNotificationPrompt}>
+        <h3 className="mb-1 text-base font-bold">Get notified when someone replies?</h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          Turn on message notifications so replies reach you even when Plateia is closed. You can
+          change this later in Settings.
+        </p>
+        {notificationError && (
+          <div className="mb-3">
+            <Banner kind="error" onClose={() => setNotificationError(null)}>
+              {notificationError}
+            </Banner>
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button
+            className="w-full"
+            disabled={notificationBusy}
+            onClick={() => void turnOnNotifications()}
+          >
+            {notificationBusy ? 'Turning on…' : 'Turn on notifications'}
+          </Button>
+          <Button variant="ghost" className="w-full" onClick={dismissNotificationPrompt}>
+            Not now
+          </Button>
+        </div>
+      </Sheet>
 
       {posts.length === 0 ? (
         <EmptyState title="You haven't posted yet." hint="Tap the + button to add a note." />

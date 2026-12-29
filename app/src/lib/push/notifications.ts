@@ -43,6 +43,25 @@ export function getPushAvailability(input: PushCapabilityInput): PushAvailabilit
   return 'available';
 }
 
+export function shouldPromptNotificationsAfterFirstPost({
+  postCount,
+  mobile,
+  availability,
+  permission,
+}: {
+  postCount: number;
+  mobile: boolean;
+  availability: PushAvailability;
+  permission: NotificationPermission | null;
+}): boolean {
+  return (
+    postCount === 1 &&
+    mobile &&
+    availability === 'available' &&
+    permission === 'default'
+  );
+}
+
 function vapidPublicKey(): string {
   return (import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
 }

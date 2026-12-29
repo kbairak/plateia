@@ -10,6 +10,7 @@ vi.mock('../api', () => ({
 import { syncAppBadge } from './badge';
 import {
   getPushAvailability,
+  shouldPromptNotificationsAfterFirstPost,
   toPushSubscriptionPayload,
   urlBase64ToUint8Array,
 } from './notifications';
@@ -29,6 +30,27 @@ describe('push notification client helpers', () => {
     expect(getPushAvailability({ ...all, hasServiceWorker: false })).toBe('unsupported');
     expect(getPushAvailability({ ...all, hasPushManager: false })).toBe('unsupported');
     expect(getPushAvailability({ ...all, hasPublicKey: false })).toBe('misconfigured');
+  });
+
+  it('prompts after the first post only when eligible', () => {
+    const base = {
+      postCount: 1,
+      mobile: true,
+      availability: 'available' as const,
+      permission: 'default' as const,
+    };
+    expect(shouldPromptNotificationsAfterFirstPost(base)).toBe(true);
+    expect(shouldPromptNotificationsAfterFirstPost({ ...base, postCount: 2 })).toBe(false);
+    expect(shouldPromptNotificationsAfterFirstPost({ ...base, mobile: false })).toBe(false);
+    expect(
+      shouldPromptNotificationsAfterFirstPost({ ...base, availability: 'not_installed' }),
+    ).toBe(false);
+    expect(
+      shouldPromptNotificationsAfterFirstPost({ ...base, permission: 'granted' }),
+    ).toBe(false);
+    expect(
+      shouldPromptNotificationsAfterFirstPost({ ...base, permission: 'denied' }),
+    ).toBe(false);
   });
 
   it('decodes URL-safe base64 VAPID keys', () => {

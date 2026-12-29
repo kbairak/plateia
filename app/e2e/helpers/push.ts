@@ -1,9 +1,19 @@
 import type { Page } from '@playwright/test';
 import { createAdminClient } from './auth';
 
-export async function stubPushApis(page: Page, endpoint: string): Promise<void> {
+export async function stubPushApis(
+  page: Page,
+  endpoint: string,
+  options: { permission?: 'default' | 'granted' | 'denied' } = {},
+): Promise<void> {
   await page.addInitScript(
-    ({ endpoint: subscriptionEndpoint }) => {
+    ({
+      endpoint: subscriptionEndpoint,
+      permission: initialPermission,
+    }: {
+      endpoint: string;
+      permission: 'default' | 'granted' | 'denied';
+    }) => {
       const realMatchMedia = window.matchMedia.bind(window);
       window.matchMedia = (query: string) => {
         if (query.startsWith('(display-mode:')) {
@@ -22,7 +32,7 @@ export async function stubPushApis(page: Page, endpoint: string): Promise<void> 
       };
 
       class FakeNotification {
-        static permission: NotificationPermission = 'granted';
+        static permission: NotificationPermission = initialPermission;
         static requestPermission = async (): Promise<NotificationPermission> => 'granted';
       }
       Object.defineProperty(window, 'Notification', {
@@ -70,7 +80,7 @@ export async function stubPushApis(page: Page, endpoint: string): Promise<void> 
         value: fakeServiceWorker,
       });
     },
-    { endpoint },
+    { endpoint, permission: options.permission ?? 'granted' },
   );
 }
 

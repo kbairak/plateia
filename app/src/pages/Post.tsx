@@ -51,7 +51,7 @@ export default function Post() {
         latitude: isRemote ? null : place.latitude,
         areaLabel: isRemote ? null : place.areaLabel.trim() || null,
       });
-      navigate('/posts/mine');
+      navigate('/posts/mine', { state: { justPublished: true } });
     } catch {
       setError('Could not publish. Try again in a moment.');
     } finally {
