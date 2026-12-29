@@ -30,62 +30,61 @@ apply).
 **Cost: ~€10–20/yr + VAT at Papaki** (check the cart; .com renewal price may differ from first-year
 promo). Addons are optional if you select them — skip them → €0 extra.
 
-- [ ] Visit <https://www.papaki.gr>
+- [x] Visit <https://www.papaki.gr>
 
-- [ ] Search for **`getplateia.com`**
+- [x] Search for **`getplateia.com`**
 
-- [ ] Add only the domain to cart — **skip all addons** (no Webhosting Starter, Personal email,
+- [x] Add only the domain to cart — **skip all addons** (no Webhosting Starter, Personal email,
       Website Builder, or Iubenda)
 
-- [ ] Complete checkout (registrar contact info for Konstantinos Bairaktaris)
+- [x] Complete checkout (registrar contact info for Konstantinos Bairaktaris)
 
-- [ ] Keep Papaki login/2FA available; you will change nameservers next
+- [x] Keep Papaki login/2FA available; you will change nameservers next
 
 ## 2. Put DNS on Cloudflare
 
 **Cost: €0** (Cloudflare Free plan: DNS + Universal SSL certificate).
 
-- [ ] Create/login at <https://dash.cloudflare.com>
+- [x] Create/login at <https://dash.cloudflare.com>
 
-- [ ] Add site **`getplateia.com`** (free plan)
+- [x] Add site **`getplateia.com`** (free plan)
 
-- [ ] Cloudflare shows two nameservers (e.g. `xxx.ns.cloudflare.com`)
+- [x] Cloudflare shows two nameservers (`piers.ns.cloudflare.com`, `sandy.ns.cloudflare.com`)
 
-- [ ] In Papaki domain control panel → Nameservers → set Cloudflare's two nameservers
+- [x] In Papaki domain control panel → Nameservers → set Cloudflare's two nameservers
 
-- [ ] Wait until Cloudflare says the domain is active (can take minutes to hours)
+- [x] Wait until Cloudflare says the domain is active (can take minutes to hours)
 
-- [ ] Do not create app/landing DNS records yet — Pages custom domains will add them
+- [x] Do not create app/landing DNS records yet — Pages custom domains will add them
 
 ## 3. Production Supabase project
 
-**Cost:
-$0/mo on Free plan** (fine for a few friends; pauses after 7 days idle, no backups,
-500 MB DB limit). **Optional Pro: $25/mo**
-(daily backups, no pause, higher limits). Edge Functions included in free tier (small invocation
-quota; negligible at beta volume).
+**Cost: $0/mo on Free plan** (fine for a few friends; pauses after 7 days idle, no backups,
+500 MB DB limit). **Optional Pro: $25/mo** (daily backups, no pause, higher limits). Edge Functions
+included in free tier (small invocation quota; negligible at beta volume).
 
-- [ ] Create project at <https://supabase.com/dashboard>
+- [x] Create project at <https://supabase.com/dashboard>
   - Name: `plateia`
 
   - Region: **Central EU (Frankfurt) — `eu-central-1`** (cannot be changed later)
 
-  - Save the database password in your password manager
+  - Database password set
 
-- [ ] Note project ref, project URL (`https://<ref>.supabase.co`), anon key, service role key
+- [x] Note project ref (`neyifepkwurnflvlzkpo`), project URL (`https://neyifepkwurnflvlzkpo.supabase.co`),
+      publishable/anon key (service role key stays secret in dashboard)
 
-- [ ] Link CLI locally:
+- [x] Link CLI locally:
 
   ```bash
   cd app
   npx supabase login
-  npx supabase link --project-ref <project-ref>
+  npx supabase link --project-ref neyifepkwurnflvlzkpo
   ```
 
-- [ ] Push schema:
+- [x] Push schema:
 
   ```bash
-  npx supabase db push
+  npx supabase db push --remote
   ```
 
   Confirm migration `0001_init.sql` applied (single migration, includes badge fix).
@@ -99,9 +98,9 @@ quota; negligible at beta volume).
 
 Dashboard → Authentication → URL Configuration:
 
-- [ ] Site URL: `https://app.getplateia.com`
+- [x] Site URL: `https://app.getplateia.com`
 
-- [ ] Redirect URLs:
+- [x] Redirect URLs:
   - `https://app.getplateia.com`
 
   - `https://app.getplateia.com/auth/callback`
@@ -110,23 +109,23 @@ Dashboard → Authentication → URL Configuration:
 
 Dashboard → Authentication → Providers → Email:
 
-- [ ] Email provider enabled
+- [x] Email provider enabled
 
-- [ ] Confirm email confirmations setting matches local (off for email-code sign-in)
+- [x] Confirm email confirmations set to off (matches local email-code sign-in)
 
-- [ ] Keep email-code sign-in as configured; no magic links
+- [x] Keep email-code sign-in as configured; no magic links
 
 Dashboard → Authentication → Emails → Magic Link template:
 
-- [ ] Subject: `Your Plateia sign-in code`
+- [x] Subject: `Your Plateia sign-in code`
 
-- [ ] Paste contents of `app/supabase/templates/magic_link.html`
+- [x] Paste contents of `app/supabase/templates/magic_link.html`
 
-- [ ] Keep it code-only (no link) — copy says code expires in an hour; matches `otp_expiry: 3600`
+- [x] Keep it code-only (no link) — copy says code expires in an hour; matches `otp_expiry: 3600`
 
 Dashboard → Authentication → Rate Limits:
 
-- [ ] Raise **email sent per hour** from the default to something usable for beta (e.g. 100)
+- [x] Raise **email sent per hour** to `100`
 
 - [ ] Keep sign-in/OTP limits sensible (don't disable abuse protection)
 
@@ -139,37 +138,39 @@ one). Paid Resend starts ~$20/mo if you outgrow it. Alternatives: Postmark ~$15/
 ~$0.10/1,000 (small variable bill). DNS changes via Cloudflare €0. Resend may ask for a payment
 method later only if upgrading.
 
-- [ ] Create account at <https://resend.com>
+- [x] Create account at <https://resend.com>
 
-- [ ] Add sending domain **`getplateia.com`** (or `mail.getplateia.com`; domain-level is simpler)
+- [x] Add sending domain **`getplateia.com`**
 
-- [ ] Add the DNS records Resend shows into Cloudflare DNS — **DNS only (grey cloud)**:
-  - [ ] SPF (`TXT` on `@` / sending domain; only one SPF record)
+- [x] Add the DNS records Resend shows into Cloudflare DNS — **DNS only (grey cloud)**:
+  - [x] `CNAME send` → `send.forge.rmta.net` (SPF/return-path — Verified)
 
-  - [ ] DKIM (`TXT`/`CNAME` records Resend shows)
+  - [x] `CNAME rsend` → `rsend-euw1.forge.rmta.net` (Verified)
 
-  - [ ] Return-path / MAIL FROM record if Resend asks
+  - [x] `TXT resend._domainkey` → DKIM key (Verified)
 
-  - [ ] DMARC: `TXT` `_dmarc` → `v=DMARC1; p=none; rua=mailto:dmarc@getplateia.com`
+  - [x] DMARC already present: `TXT _dmarc` → `v=DMARC1; p=none;` (add `rua=` later optional)
 
-- [ ] Wait for Resend domain verification (green)
+- [x] Wait for Resend domain verification (green) — **Verified** (`send`, `rsend`, DKIM all green)
 
-- [ ] Create Resend API key (sending permission)
+- [x] Create Resend API key (sending access)
 
-- [ ] In Supabase dashboard → Authentication → SMTP Settings:
+- [x] In Supabase dashboard → Authentication → SMTP Settings:
   - Host: `smtp.resend.com`
 
   - Port: `587`
 
   - Username: `resend`
 
-  - Password: `<Resend API key>`
+  - Password: Resend API key
 
-  - Sender email: `noreply@getplateia.com` (or `login@getplateia.com`)
+  - Sender email: `noreply@getplateia.com`
 
   - Sender name: `Plateia`
 
-- [ ] Save; send a test sign-in code from hosted Supabase Auth (or from the app after deploy)
+- [x] Saved SMTP settings
+
+- [ ] Send a test sign-in code from hosted Supabase Auth (or from the app after deploy)
 
 - [ ] Verify DMARC/SPF/DKIM with <https://www.mail-tester.com> or MXToolbox
 
@@ -179,93 +180,72 @@ method later only if upgrading.
 file, but no charge within free tier — usage-based after). Supabase Edge Function invocations €0
 within free quota.
 
-- [ ] Create/confirm Mapbox account + secret token with Geocoding permissions
+- [x] Create/confirm Mapbox account + secret token with Geocoding permissions
 
-- [ ] Set Edge Function secret and deploy from `app/`:
+- [x] Set Edge Function secret and deploy from `app/`:
 
   ```bash
   cd app
-  npx supabase secrets set MAPBOX_SECRET_TOKEN=<mapbox-secret-token>
-  npx supabase functions deploy geocode
+  npx supabase secrets set MAPBOX_SECRET_TOKEN=<mapbox-secret-token> --yes
+  npx supabase functions deploy geocode --yes
   ```
 
-- [ ] Confirm `geocode` exists in Supabase Dashboard → Edge Functions
+- [x] Confirm `geocode` deployed to project `plateia` (`neyifepkwurnflvlzkpo`)
 
-- [ ] Note function URL: `https://<project-ref>.supabase.co/functions/v1/geocode`
+- [x] Function URL: `https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/geocode` (401 without auth confirmed)
 
 ## 7. Deploy app static site (Cloudflare Pages)
 
 **Cost: €0** (Cloudflare Pages free tier; custom domain + HTTPS included; GitHub repo free).
 
-- [ ] Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git
+- [x] Cloudflare Dashboard → Workers & Pages → Pages → Direct Upload (no GitHub required)
 
-- [ ] Select repo `kbairak/plateia` (authorize GitHub if asked)
+- [x] Project name: `plateia-app`
 
-- [ ] Project name: `plateia-app`
+- [x] Built production bundle with hosted env vars:
+  - `VITE_SUPABASE_URL` = `https://neyifepkwurnflvlzkpo.supabase.co`
 
-- [ ] Configuration:
-  - Root directory: `app`
+  - `VITE_SUPABASE_ANON_KEY` = hosted publishable key
 
-  - Build command: `npm run build`
+  - Verified hosted URL present and no `127.0.0.1:54321` in `dist/assets`
 
-  - Build output directory: `dist`
+- [x] Zipped `app/dist` and uploaded via Direct Upload → Deploy site → deployed to `plateia-app.pages.dev`
 
-- [ ] Environment variables (Production):
-  - `VITE_SUPABASE_URL` = `https://<project-ref>.supabase.co`
+- [x] Verify `_redirects` and `_headers` are served in production (`/settings` deep link returns 200;
+      `pages.dev/sw.js` has `no-cache`; custom-domain headers may settle as it initializes)
 
-  - `VITE_SUPABASE_ANON_KEY` = hosted anon key
+- [x] Custom domain → added **`app.getplateia.com`** (Cloudflare created CNAME)
 
-- [ ] Deploy; verify `_redirects` and `_headers` are served in production
-
-- [ ] Custom domain → add **`app.getplateia.com`** (Cloudflare auto-creates the DNS record if zone
-      is in same account; otherwise add CNAME to the project's `*.pages.dev` hostname)
-
-- [ ] Open <https://app.getplateia.com>; verify app loads, sign-in screen shows, no 404 on deep
-      links (e.g. `/settings`)
+- [x] Open <https://app.getplateia.com>; app loads with HTTPS and `/settings` returns 200
 
 ## 8. Deploy landing static site (Cloudflare Pages)
 
 **Cost: €0** (Cloudflare Pages free tier; wrangler/direct upload free).
 
-Choose one:
+- [x] Created Cloudflare Pages project **`plateia-landing`** via Direct Upload
 
-**A. Direct upload (no Git build)**
+- [x] Zipped `landing_page/` and uploaded via Direct Upload → Deploy site → deployed to `plateia-landing.pages.dev`
 
-- [ ] From repo root:
+- [x] Custom domain → added **`getplateia.com`** (replaced old Papaki parking A record with CNAME)
 
-  ```bash
-  npx wrangler pages deploy landing_page --project-name plateia-landing
-  ```
+- [x] Verified CTA buttons on landing go to `https://app.getplateia.com`
 
-- [ ] Custom domain → add **`getplateia.com`** (and `www.getplateia.com` if desired)
-
-**B. Git integration**
-
-- [ ] Cloudflare Pages → connect repo → root directory `landing_page`, no build command, output
-      `landing_page` (or direct upload if dashboard complains)
-
-- [ ] Custom domain → add **`getplateia.com`**
-
-Also:
-
-- [ ] Verify CTA buttons on landing go to `https://app.getplateia.com`
-
-- [ ] If using Cloudflare for landing, disable/remove `.github/workflows/pages.yml` (otherwise
-      GitHub Pages also publishes `landing_page/`; pick one host)
+- [ ] Disable/remove `.github/workflows/pages.yml` (otherwise GitHub Pages also publishes
+      `landing_page/`; apex DNS now points at Cloudflare Pages)
 
 ## 9. DNS / TLS final checks
 
 **Cost: €0** (Cloudflare DNS + SSL included).
 
-- [ ] `getplateia.com` loads landing with valid HTTPS
+- [x] `getplateia.com` loads landing with valid HTTPS
 
-- [ ] `app.getplateia.com` loads PWA with valid HTTPS
+- [x] `app.getplateia.com` loads PWA with valid HTTPS
 
-- [ ] `_dmarc`, SPF, DKIM records resolve (Cloudflare DNS-only)
+- [x] `_dmarc`, SPF, DKIM records resolve (Resend domain Verified)
 
-- [ ] Supabase Auth site URL + redirect URLs use `https://app.getplateia.com`
+- [x] Supabase Auth site URL + redirect URLs use `https://app.getplateia.com`
 
-- [ ] No `localhost` values remain in hosted auth/template settings
+- [x] No `localhost` values remain in hosted auth/template settings
 
 ## 10. Smoke test on a real phone
 
