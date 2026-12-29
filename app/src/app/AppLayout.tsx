@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase/client';
 import { useAuth } from './AuthProvider';
+import { InstallPrompt } from '../components/InstallPrompt';
 
 type Badge = 'interested' | 'chats';
 
@@ -145,6 +146,8 @@ export function AppLayout() {
           ))}
         </nav>
       </div>
+
+      <InstallPrompt />
     </div>
   );
 }

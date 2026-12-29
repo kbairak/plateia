@@ -448,38 +448,14 @@ _Deferred_.
 
 ### Product
 
-- [ ] **Prompt to install the PWA ("Add to home screen").**
-  - Detect app mode: `matchMedia('(display-mode: standalone)')` (plus `minimal-ui` / `fullscreen`)
-    or `navigator.standalone` on iOS. React to `matchMedia(...).addEventListener('change', …)` so
-    installing mid-session hides the prompt. This also covers installed **desktop** apps.
+- [x] **Prompt mobile-browser users to install the PWA.** Bottom sheet appears only on mobile,
+  non-installed browsers, once; dismisses by storing a `localStorage` timestamp
+  (`plateia.installPrompt.dismissedAt`). Shows iOS Share-sheet or Android browser-menu steps.
 
-  - Only show when **not** already installed, and branch per platform — it's a tri-state, not a
-    boolean:
-
-    | Platform                              | Treatment                                                                                                                                            |
-    | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | Chromium — desktop **and** Android    | capture `beforeinstallprompt` early (it can fire before React mounts), call `deferredPrompt.prompt()` from our own button, listen for `appinstalled` |
-    | iOS / iPadOS (any browser)            | no API — instructions: _Share → Add to Home Screen_                                                                                                  |
-    | Safari on macOS 17+ (Sonoma)          | no API — instructions: _File → Add to Dock_ (works with or without a manifest)                                                                       |
-    | Firefox (desktop and Android)         | **hide** — no manifest install and no event                                                                                                          |
-    | Desktop Chromium, event not fired yet | hide, or point at the address-bar install icon                                                                                                       |
-
-  - Desktop caveats:
-    - Chrome needs **user engagement** before firing (~an interaction plus ~30 s on the page), so
-      the event arrives late; the UI must tolerate "not yet" rather than assuming it never comes.
-
-    - Chrome and Edge already put an **install icon in the address bar** and offer _Install page as
-      app_ from the menu, so a desktop banner is a nudge on top of an existing affordance. Consider
-      a quieter Settings row on desktop and reserving the banner for mobile.
-
-    - macOS Ventura and older (Safari < 17) cannot install at all.
-
-    - Firefox 143+ on Windows can pin a tab to the taskbar, but exposes no API for it.
-
-  - Remember dismissal in `localStorage` (Chrome rate-limits `beforeinstallprompt` after a
-    dismissal, so we can't rely on it alone).
-
-  - Placement TBD: Deck banner and/or a Settings row.
+- [ ] **Smart bottom safe-area padding.** `env(safe-area-inset-bottom)` is non-zero for both
+  obscuring nav bars and thin gesture indicators. Add a small JS probe (platform + inset
+  threshold) to shrink padding for gesture-bar devices while preserving full inset for 3-button
+  navigation; re-measure on resize/visibility change. Revisit exact insets with Capacitor later.
 
 - [ ] **The play seed has no social graph.** `make db-seed-play` creates users and posts but no
       swipes, threads or messages, so Chats and Interested are always empty in playtest mode.

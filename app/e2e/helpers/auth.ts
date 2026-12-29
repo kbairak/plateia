@@ -54,7 +54,10 @@ export async function signIn(page: Page, email: string): Promise<void> {
     });
   }, tokens);
   // Mark the first-run swipe coach as seen so it never covers deck interactions.
-  await page.evaluate(() => window.localStorage.setItem('plateia.swipeHelpSeen', '1'));
+  await page.evaluate(() => {
+    window.localStorage.setItem('plateia.swipeHelpSeen', '1');
+    window.localStorage.setItem('plateia.installPrompt.dismissedAt', String(Date.now()));
+  });
   await page.goto('/deck');
 }
 
