@@ -121,13 +121,13 @@ export function AppLayout() {
           </button>
         )}
 
-        <nav className="flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]">
+        <nav className="flex border-t border-slate-200 bg-white pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {ITEMS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `relative flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-semibold ${
+                `relative flex flex-1 flex-col items-center gap-1 pt-2 pb-0 text-[11px] font-semibold ${
                   (item.to === '/posts/mine' ? myPostsActive : isActive)
                     ? 'text-teal-700'
                     : 'text-slate-400'
