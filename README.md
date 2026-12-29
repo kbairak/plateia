@@ -319,9 +319,7 @@ Supabase             → Auth / Postgres / Realtime / geocode Edge Function
   (or connect the repo in Pages with root `landing_page` and no build command).
 - Custom domain: `getplateia.com`
 - All CTAs point at `https://app.getplateia.com`.
-
-The existing GitHub Pages workflow (`.github/workflows/pages.yml`) also publishes `landing_page/`;
-pick one host for the apex domain and disable/remove the other to avoid drift.
+- Deployed automatically by CI on push to `main` when `landing_page/**` changes.
 
 ### DNS (Cloudflare)
 

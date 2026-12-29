@@ -230,8 +230,8 @@ within free quota.
 
 - [x] Verified CTA buttons on landing go to `https://app.getplateia.com`
 
-- [ ] Disable/remove `.github/workflows/pages.yml` (otherwise GitHub Pages also publishes
-      `landing_page/`; apex DNS now points at Cloudflare Pages)
+- [x] Removed `.github/workflows/pages.yml` (GitHub Pages publishing disabled; apex DNS points
+      at Cloudflare Pages)
 
 ## 9. DNS / TLS final checks
 
