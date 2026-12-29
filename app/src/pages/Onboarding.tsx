@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { localesToLanguageCodes } from '../lib/domain/languages';
 import { useAuth } from '../app/AuthProvider';
@@ -8,7 +8,7 @@ import { LocationField, type LocationValue } from '../components/LocationField';
 import { Banner, Button, TextField } from '../components/ui';
 
 export default function Onboarding() {
-  const { refreshProfile, user } = useAuth();
+  const { profile, refreshProfile, user } = useAuth();
   const navigate = useNavigate();
 
   const [handle, setHandle] = useState('');
@@ -30,6 +30,10 @@ export default function Onboarding() {
     if (!local) return;
     setHandle((current) => current || local.slice(0, 40));
   }, [user?.email]);
+
+  // Existing accounts skip onboarding even if they land here directly or the
+  // profile resolves after an auth-state transition.
+  if (profile) return <Navigate to="/deck" replace />;
 
   async function submit() {
     setError(null);

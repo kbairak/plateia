@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const refreshProfile = useCallback(async () => {
     try {
@@ -83,9 +84,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       if (next) {
-        void refreshProfile();
+        // Wait for the profile lookup before routing: otherwise an existing
+        // user briefly has session set + profile null and gets sent to
+        // onboarding.
+        setProfileLoading(true);
+        void refreshProfile().finally(() => {
+          if (active) setProfileLoading(false);
+        });
       } else {
         setProfile(null);
+        setProfileLoading(false);
       }
     });
 
@@ -100,14 +108,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       profile,
-      loading,
+      loading: loading || profileLoading,
       refreshProfile,
       signOut: async () => {
         await clearPushState();
         await supabase.auth.signOut();
       },
     }),
-    [session, profile, loading, refreshProfile],
+    [session, profile, loading, profileLoading, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

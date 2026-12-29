@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { assertLocalSupabase } from './helpers/auth';
+import {
+  assertLocalSupabase,
+  completeOnboarding,
+  createConfirmedUser,
+  signIn,
+} from './helpers/auth';
 
 test.beforeAll(() => assertLocalSupabase());
 
@@ -72,6 +77,25 @@ test('reopening the login page keeps the pending email and code step', async ({ 
   await page.getByPlaceholder('6-digit code').fill(code);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/onboarding/, { timeout: 15_000 });
+});
+
+test('an existing account skips onboarding after code sign-in', async ({ page }) => {
+  const email = await createConfirmedUser('code-existing');
+  await signIn(page, email);
+  await completeOnboarding(page, 'existing', 'Exarchia');
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login/);
+
+  await page.getByPlaceholder('you@example.com').fill(email);
+  await page.getByRole('button', { name: 'Email me a code' }).click();
+  await expect(page.getByPlaceholder('6-digit code')).toBeVisible();
+  const code = await latestCodeFor(email);
+  await page.getByPlaceholder('6-digit code').fill(code);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page).toHaveURL(/\/deck/, { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Welcome' })).toHaveCount(0);
 });
 
 test('a wrong code is rejected and leaves you on the code step', async ({ page }) => {
