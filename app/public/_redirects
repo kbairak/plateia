@@ -1,1 +1,14 @@
-/* /index.html 200
+# Explicit SPA routes only. Do not use a `/*` catch-all: missing hashed assets
+# under /assets must return 404, never index.html with an immutable cache header.
+/ /index.html 200
+/login /index.html 200
+/auth/callback /index.html 200
+/offline /index.html 200
+/onboarding /index.html 200
+/deck /index.html 200
+/interested /index.html 200
+/chats /index.html 200
+/chats/* /index.html 200
+/post /index.html 200
+/posts/mine /index.html 200
+/settings /index.html 200

@@ -111,7 +111,11 @@ export default function Login() {
         <div className="mt-2 flex w-full max-w-[320px] flex-col gap-3">
           <TextField
             type="email"
+            inputMode="email"
             autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
