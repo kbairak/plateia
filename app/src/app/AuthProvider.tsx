@@ -11,7 +11,15 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase/client';
 import { api } from '../lib/api';
+import { syncAppBadge } from '../lib/push/badge';
+import { clearPushNotifications, removePushSubscriptionOnSignOut } from '../lib/push/notifications';
 import type { Profile } from '../lib/types';
+
+async function clearPushState(): Promise<void> {
+  await removePushSubscriptionOnSignOut();
+  await syncAppBadge(0);
+  await clearPushNotifications();
+}
 
 interface AuthState {
   session: Session | null;
@@ -59,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const dead =
           (error && (error.status === 401 || error.status === 403)) || (!error && !userData.user);
         if (dead) {
+          await clearPushState();
           await supabase.auth.signOut();
           return;
         }
@@ -94,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refreshProfile,
       signOut: async () => {
+        await clearPushState();
         await supabase.auth.signOut();
       },
     }),

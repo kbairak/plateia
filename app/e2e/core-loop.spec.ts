@@ -16,6 +16,7 @@ test('core loop: post → swipe → shortlist → chat', async ({ browser }) => 
   await author.getByRole('button', { name: 'New post', exact: true }).click();
   const note = 'Fresh pastitsio to share — doorbell Papageorgiou.';
   await author.getByPlaceholder('What do you need, or what can you offer?').fill(note);
+  await author.getByRole('button', { name: '1d', exact: true }).click();
   await author.getByRole('button', { name: 'Publish note' }).click();
   await expect(author).toHaveURL(/posts\/mine/);
   await expect(author.getByText(note)).toBeVisible();

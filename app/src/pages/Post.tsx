@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { DEFAULT_TTL_SECONDS, POST_TEXT_MAX, TTL_OPTIONS, validatePostText } from '../lib/domain/posts';
+import { POST_TEXT_MAX, TTL_OPTIONS, validatePostText } from '../lib/domain/posts';
 import { LANGUAGE_OPTIONS } from '../lib/domain/languages';
 import { useAuth } from '../app/AuthProvider';
 import { LocationField, type LocationValue } from '../components/LocationField';
@@ -12,7 +12,7 @@ export default function Post() {
   const navigate = useNavigate();
 
   const [text, setText] = useState('');
-  const [ttl, setTtl] = useState(DEFAULT_TTL_SECONDS);
+  const [ttl, setTtl] = useState<number | null>(null);
   const [nsfw, setNsfw] = useState(false);
   const [isRemote, setIsRemote] = useState(false);
   const [lang, setLang] = useState(profile?.languages[0] ?? 'en');
@@ -29,6 +29,10 @@ export default function Post() {
     const invalid = validatePostText(text);
     if (invalid === 'empty') {
       setError('Write something first.');
+      return;
+    }
+    if (ttl === null) {
+      setError('Choose how long your post should live.');
       return;
     }
     if (!isRemote && place.areaLabel.trim().length === 0) {

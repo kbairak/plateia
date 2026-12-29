@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase/client';
+import { syncAppBadge } from '../lib/push/badge';
+import { clearPushNotifications, refreshPushSubscription } from '../lib/push/notifications';
 import { useAuth } from './AuthProvider';
 import { InstallPrompt } from '../components/InstallPrompt';
 
@@ -46,7 +48,10 @@ export function AppLayout() {
       api
         .countUnreadThreads()
         .then((n) => {
-          if (active) setUnreadChats(n);
+          if (active) {
+            setUnreadChats(n);
+            void syncAppBadge(n);
+          }
         })
         .catch(() => {});
     };
@@ -80,6 +85,34 @@ export function AppLayout() {
       void supabase.removeChannel(channel);
     };
   }, []);
+
+  useEffect(() => {
+    if (!profile?.id) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refreshPushSubscription();
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [profile?.id]);
+
+  // Clear a stale summary notification when the app is foregrounded or the
+  // user opens Chats/a thread. Do not clear on ordinary unread refreshes: a
+  // push arriving while the app is open elsewhere should still notify.
+  useEffect(() => {
+    const clear = () => {
+      if (document.visibilityState === 'visible') void clearPushNotifications();
+    };
+    clear();
+    document.addEventListener('visibilitychange', clear);
+    return () => document.removeEventListener('visibilitychange', clear);
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname === '/chats' || location.pathname.startsWith('/chats/')) {
+      void clearPushNotifications();
+    }
+  }, [location.pathname]);
 
   const badgeCount = (key?: Badge) =>
     key === 'interested' ? count : key === 'chats' ? unreadChats : 0;

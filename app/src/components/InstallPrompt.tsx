@@ -5,26 +5,11 @@ import {
   detectPlatform,
   getInstallInstructions,
   isMobileDevice,
-  isStandaloneMode,
   readDismissedAt,
   shouldShowInstallPrompt,
-  type DisplayModeMatches,
   type InstallPromptPlatform,
 } from '../lib/pwa/installPrompt';
-
-function readDisplayMode(): DisplayModeMatches {
-  return {
-    standalone: window.matchMedia('(display-mode: standalone)').matches,
-    minimalUi: window.matchMedia('(display-mode: minimal-ui)').matches,
-    fullscreen: window.matchMedia('(display-mode: fullscreen)').matches,
-    windowControlsOverlay: window.matchMedia('(display-mode: window-controls-overlay)').matches,
-  };
-}
-
-function isInstalled(): boolean {
-  const iosStandalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-  return isStandaloneMode(readDisplayMode(), iosStandalone);
-}
+import { isInstalledPwa } from '../lib/pwa/installState';
 
 /**
  * One-time prompt for mobile browser users who have not installed the PWA.
@@ -43,7 +28,7 @@ export function InstallPrompt() {
     };
     const mobile = isMobileDevice(device);
     const dismissedAt = readDismissedAt(window.localStorage);
-    if (!shouldShowInstallPrompt({ mobile, installed: isInstalled(), dismissedAt })) return;
+    if (!shouldShowInstallPrompt({ mobile, installed: isInstalledPwa(), dismissedAt })) return;
 
     setPlatform(detectPlatform(device));
     setOpen(true);
@@ -60,7 +45,7 @@ export function InstallPrompt() {
       window.matchMedia('(display-mode: window-controls-overlay)'),
     ];
     const onDisplayModeChange = () => {
-      if (isInstalled()) dismiss();
+      if (isInstalledPwa()) dismiss();
     };
     for (const query of queries) query.addEventListener('change', onDisplayModeChange);
     window.addEventListener('appinstalled', dismiss);

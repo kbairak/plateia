@@ -32,6 +32,22 @@ test('the + button opens the composer, and My posts stays highlighted', async ({
   await expect(page).toHaveURL(/\/post$/);
 });
 
+test('ttl is required before publishing', async ({ page }) => {
+  const email = await createConfirmedUser('nav-ttl');
+  await signIn(page, email);
+  await completeOnboarding(page, 'nina', 'Exarchia');
+
+  await page.getByRole('button', { name: 'New post', exact: true }).click();
+  await page.getByPlaceholder('What do you need, or what can you offer?').fill('Required TTL note');
+  await page.getByRole('button', { name: 'Publish note' }).click();
+  await expect(page.getByText('Choose how long your post should live.')).toBeVisible();
+  await expect(page).toHaveURL(/\/post$/);
+
+  await page.getByRole('button', { name: '1d', exact: true }).click();
+  await page.getByRole('button', { name: 'Publish note' }).click();
+  await expect(page).toHaveURL(/posts\/mine/);
+});
+
 test('the My posts tab opens the list and highlights itself', async ({ page }) => {
   const email = await createConfirmedUser('nav-myposts');
   await signIn(page, email);

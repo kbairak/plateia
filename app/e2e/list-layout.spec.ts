@@ -17,6 +17,7 @@ test('a long unbroken post does not force a horizontal scrollbar', async ({ brow
   await author.getByRole('button', { name: 'New post', exact: true }).click();
   const long = `https://example.com/${'a'.repeat(200)}-${Date.now()}`;
   await author.getByPlaceholder('What do you need, or what can you offer?').fill(long);
+  await author.getByRole('button', { name: '1d', exact: true }).click();
   await author.getByRole('button', { name: 'Publish note' }).click();
   await expect(author).toHaveURL(/posts\/mine/);
 

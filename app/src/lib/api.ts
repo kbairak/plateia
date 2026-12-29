@@ -202,6 +202,22 @@ export const api = {
     return data;
   },
 
+  // notifications ------------------------------------------------------------
+  savePushSubscription: (input: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    platform?: string;
+  }) =>
+    rpc<void>('save_push_subscription', {
+      p_endpoint: input.endpoint,
+      p_p256dh: input.p256dh,
+      p_auth: input.auth,
+      p_platform: input.platform ?? 'web',
+    }),
+  deletePushSubscription: (endpoint: string) =>
+    rpc<void>('delete_push_subscription', { p_endpoint: endpoint }),
+
   // safety -------------------------------------------------------------------
   reportPost: (postId: string, reason: string) =>
     rpc<void>('report_post', { p_post_id: postId, p_reason: reason }),

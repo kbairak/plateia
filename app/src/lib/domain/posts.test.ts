@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_TTL_SECONDS,
   MAX_TTL_SECONDS,
   POST_TEXT_MAX,
   TTL_OPTIONS,
@@ -23,10 +22,8 @@ describe('validatePostText', () => {
 });
 
 describe('ttl', () => {
-  it('has a 7 day default and a 7 day max', () => {
-    expect(DEFAULT_TTL_SECONDS).toBe(604800);
-    expect(MAX_TTL_SECONDS).toBe(604800);
-    expect(TTL_OPTIONS.some((o) => o.seconds === DEFAULT_TTL_SECONDS)).toBe(true);
+  it('has a 30 day max and no default selection', () => {
+    expect(MAX_TTL_SECONDS).toBe(2592000);
     expect(Math.max(...TTL_OPTIONS.map((o) => o.seconds))).toBe(MAX_TTL_SECONDS);
   });
   it('offers the expected presets', () => {
@@ -40,14 +37,16 @@ describe('ttl', () => {
       ['1d', 86400],
       ['3d', 259200],
       ['7d', 604800],
+      ['14d', 1209600],
+      ['30d', 2592000],
     ]);
   });
   it('validates preset seconds only', () => {
     expect(isValidTtl(300)).toBe(true);
     expect(isValidTtl(1800)).toBe(true);
     expect(isValidTtl(604800)).toBe(true);
-    expect(isValidTtl(1209600)).toBe(false);
-    expect(isValidTtl(2592000)).toBe(false);
+    expect(isValidTtl(1209600)).toBe(true);
+    expect(isValidTtl(2592000)).toBe(true);
     expect(isValidTtl(12345)).toBe(false);
   });
 });

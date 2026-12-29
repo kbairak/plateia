@@ -19,8 +19,13 @@ function emailFor(tag: string): string {
   return `${tag}-${Date.now()}-${Math.floor(Math.random() * 1000)}@example.com`;
 }
 
+export function createAdminClient() {
+  assertLocalSupabase();
+  return createClient(URL, SERVICE, { auth: { persistSession: false } });
+}
+
 export async function createConfirmedUser(tag: string): Promise<string> {
-  const admin = createClient(URL, SERVICE, { auth: { persistSession: false } });
+  const admin = createAdminClient();
   const email = emailFor(tag);
   const { data, error } = await admin.auth.admin.createUser({
     email,

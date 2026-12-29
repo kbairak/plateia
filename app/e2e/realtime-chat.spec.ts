@@ -17,6 +17,7 @@ test('a new chat appears in the author list the moment the first message is sent
   await author.getByRole('button', { name: 'New post', exact: true }).click();
   const note = 'Live-preview note: spare sourdough starter going.';
   await author.getByPlaceholder('What do you need, or what can you offer?').fill(note);
+  await author.getByRole('button', { name: '1d', exact: true }).click();
   await author.getByRole('button', { name: 'Publish note' }).click();
   await expect(author).toHaveURL(/posts\/mine/);
 

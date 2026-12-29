@@ -111,12 +111,24 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
+      aria-pressed={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold ${
+      className={`rounded-full border px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50 ${
         checked ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white text-slate-700'
       }`}
     >

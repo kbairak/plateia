@@ -22,6 +22,7 @@ test('language filter hides then reveals a foreign-language remote post', async 
   await author.getByPlaceholder('What do you need, or what can you offer?').fill(german);
   await author.getByRole('button', { name: 'Remote / anywhere' }).click();
   await author.locator('select').selectOption('de');
+  await author.getByRole('button', { name: '1d', exact: true }).click();
   await author.getByRole('button', { name: 'Publish note' }).click();
   await expect(author).toHaveURL(/posts\/mine/);
 
@@ -53,6 +54,7 @@ test('NSFW posts stay hidden until the viewer opts in', async ({ browser }) => {
   await author.getByRole('button', { name: 'New post', exact: true }).click();
   await author.getByPlaceholder('What do you need, or what can you offer?').fill(nsfwNote);
   await author.getByRole('button', { name: 'Mark as NSFW' }).click();
+  await author.getByRole('button', { name: '1d', exact: true }).click();
   await author.getByRole('button', { name: 'Publish note' }).click();
   await expect(author).toHaveURL(/posts\/mine/);
 

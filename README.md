@@ -22,12 +22,12 @@ Product decisions live in [`DESIGN.md`](./DESIGN.md); the implementation plan is
 
 ## Stack
 
-| Layer    | Tech                                                                           |
-| -------- | ------------------------------------------------------------------------------ |
-| Frontend | Vite + React (SPA), React Router, Tailwind v4, `vite-plugin-pwa`               |
-| API      | Supabase Edge Functions (geocode); no production Node process                       |
-| Backend  | Supabase: Postgres + PostGIS, Auth (emailed code), Realtime, RLS, Edge Functions    |
-| Tests    | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e)                                    |
+| Layer    | Tech                                                                             |
+| -------- | -------------------------------------------------------------------------------- |
+| Frontend | Vite + React (SPA), React Router, Tailwind v4, `vite-plugin-pwa`                 |
+| API      | Supabase Edge Functions (geocode); no production Node process                    |
+| Backend  | Supabase: Postgres + PostGIS, Auth (emailed code), Realtime, RLS, Edge Functions |
+| Tests    | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e)                                  |
 
 Production is two static sites: the landing page at `getplateia.com` and the SPA/PWA at
 `app.getplateia.com`. The browser talks directly to Supabase for auth/data/realtime and to the
@@ -137,10 +137,10 @@ The first sign-in goes through onboarding (display name, area, languages), then 
 `npm run db:reset` deliberately **does not** seed: it reapplies the migrations and leaves a
 completely empty database. There are two seeds, loaded on demand:
 
-| Seed                   | File                             | Contents                                                                                                                                 |
-| ---------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run db:seed`      | `supabase/seeds/test.sql`        | The small deterministic fixture the pgTAP suite is written against: two named users (`martha`, `you`) + 8 posts, at fixed ids.           |
-| `npm run db:seed:play` | the above **+** `seeds/play.sql` | Adds ~300 synthetic users (`user001`…`user300`, all password `password123`) across 8 of Greece's largest cities, plus ~500 filler posts. |
+| Seed                   | File                                    | Contents                                                                                                                                 |
+| ---------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run db:seed`      | `supabase/seeds/test.sql` + `push_local.sql` | The small deterministic fixture the pgTAP suite is written against: two named users (`martha`, `you`) + 8 posts, at fixed ids, plus the local-only Vault dispatch config. |
+| `npm run db:seed:play` | the above **+** `seeds/play.sql`        | Adds ~300 synthetic users (`user001`…`user300`, all password `password123`) across 8 of Greece's largest cities, plus ~500 filler posts. |
 
 ```bash
 npm run db:seed          # test fixture only — run this before `db:test`
@@ -164,27 +164,32 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 
 ### Local service URLs
 
-| Service          | URL                                                       |
-| ---------------- | --------------------------------------------------------- |
-| App (Vite)       | <http://localhost:5178>                                   |
-| API (Express)    | <http://localhost:8787>                                   |
-| Supabase API     | <http://127.0.0.1:54321>                                  |
+| Service          | URL                                                                |
+| ---------------- | ------------------------------------------------------------------ |
+| App (Vite)       | <http://localhost:5178>                                            |
+| API (Express)    | <http://localhost:8787>                                            |
+| Supabase API     | <http://127.0.0.1:54321>                                           |
 | Edge Functions   | <http://127.0.0.1:54321/functions/v1/> (`npm run functions:serve`) |
-| Supabase Studio  | <http://127.0.0.1:54323>                                  |
-| Mailpit (emails) | <http://127.0.0.1:54324>                                  |
-| Postgres         | `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
+| Supabase Studio  | <http://127.0.0.1:54323>                                           |
+| Mailpit (emails) | <http://127.0.0.1:54324>                                           |
+| Postgres         | `postgresql://postgres:postgres@127.0.0.1:54322/postgres`          |
 
 ---
 
 ## Environment variables (`app/.env.local`)
 
-| Variable                    | Scope               | Description                                                    |
-| --------------------------- | ------------------- | -------------------------------------------------------------- |
-| `VITE_SUPABASE_URL`         | client              | Supabase API URL (`npx supabase status`)                       |
-| `VITE_SUPABASE_ANON_KEY`    | client              | Supabase anon key                                              |
-| `MAPBOX_SECRET_TOKEN`       | Edge Function secret| **Secret** Mapbox token in `supabase/functions/.env`; hosted via `supabase secrets set` |
-| `PORT`                      | server              | API port (default `8787`)                                      |
-| `SUPABASE_SERVICE_ROLE_KEY` | **test only**       | Local E2E helpers. Never ship or commit                        |
+| Variable                    | Scope                | Description                                                                             |
+| --------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`         | client               | Supabase API URL (`npx supabase status`)                                                |
+| `VITE_SUPABASE_ANON_KEY`    | client               | Supabase anon key                                                                       |
+| `VITE_VAPID_PUBLIC_KEY`     | client               | **Public** Web Push VAPID key, baked in at build time                                   |
+| `MAPBOX_SECRET_TOKEN`       | Edge Function secret | **Secret** Mapbox token in `supabase/functions/.env`; hosted via `supabase secrets set` |
+| `PUSH_DISPATCH_SECRET`      | Edge Function secret | Shared secret sent by the database trigger to `push-dispatch`                           |
+| `VAPID_PUBLIC_KEY`          | Edge Function secret | Web Push VAPID public key (same value as `VITE_VAPID_PUBLIC_KEY`)                       |
+| `VAPID_PRIVATE_KEY`         | Edge Function secret | **Secret** Web Push VAPID private key; never commit                                     |
+| `VAPID_SUBJECT`             | Edge Function secret | VAPID contact subject, e.g. `mailto:noreply@getplateia.com`                             |
+| `PORT`                      | server               | API port (default `8787`)                                                               |
+| `SUPABASE_SERVICE_ROLE_KEY` | **test only**        | Local E2E helpers. Never ship or commit                                                 |
 
 `.env.local` and `supabase/functions/.env` are git-ignored. `VITE_*` values are embedded in the
 client bundle; the others are not.
@@ -196,24 +201,25 @@ client bundle; the others are not.
 Run from `app/`. From the repo root, `make help` lists these as targets — `make dev`, `make check`,
 `make db-fresh-play`, …
 
-| Command                 | What it does                                                                |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `npm run dev`           | Vite + API together (`concurrently`)                                        |
-| `npm run dev:all`       | Local Supabase + Vite + API + Edge Functions together                       |
-| `npm run build`         | Typecheck, build the SPA, compile the server → `dist/`, `dist-server/`      |
-| `npm start`             | Run the single Node process (serves `dist/` + `/api`)                       |
-| `npm run lint`          | ESLint                                                                      |
-| `npm run typecheck`     | `tsc --noEmit` for client and server                                        |
-| `npm run test:unit`     | Vitest (domain logic)                                                       |
-| `npm run test:e2e`      | Playwright (boots the app against local Supabase)                           |
-| `npm run functions:serve` | Serve Supabase Edge Functions locally (needs local stack running)         |
-| `npm run db:reset`      | Re-apply migrations → clean, empty database (no seed)                       |
-| `npm run db:seed`       | Load the test fixture (`supabase/seeds/test.sql`) — needed before `db:test` |
-| `npm run db:seed:play`  | Load the fixture **plus** ~300 users / ~500 posts (`seeds/play.sql`)        |
-| `npm run db:fresh`      | `db:reset` then `db:seed` — clean rebuild plus the test fixture             |
-| `npm run db:fresh:play` | `db:reset` then `db:seed:play` — clean rebuild plus bulk data               |
-| `npm run db:test`       | pgTAP DB/RLS tests                                                          |
-| `npm run db:types`      | Regenerate `src/lib/supabase/database.types.ts`                             |
+| Command                   | What it does                                                                |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `npm run dev`             | Vite + API together (`concurrently`)                                        |
+| `npm run dev:all`         | Local Supabase + Vite + API + Edge Functions together                       |
+| `npm run build`           | Typecheck, build the SPA, compile the server → `dist/`, `dist-server/`      |
+| `npm start`               | Run the single Node process (serves `dist/` + `/api`)                       |
+| `npm run lint`            | ESLint                                                                      |
+| `npm run typecheck`       | `tsc --noEmit` for client and server                                        |
+| `npm run test:unit`       | Vitest (domain logic)                                                       |
+| `npm run test:e2e`        | Playwright (boots the app against local Supabase)                           |
+| `npm run functions:serve` | Serve Supabase Edge Functions locally (needs local stack running)           |
+| `npm run vapid:generate`  | Print a fresh Web Push VAPID public/private key pair                        |
+| `npm run db:reset`        | Re-apply migrations → clean, empty database (no seed)                       |
+| `npm run db:seed`         | Load the test fixture (`supabase/seeds/test.sql`) — needed before `db:test` |
+| `npm run db:seed:play`    | Load the fixture **plus** ~300 users / ~500 posts (`seeds/play.sql`)        |
+| `npm run db:fresh`        | `db:reset` then `db:seed` — clean rebuild plus the test fixture             |
+| `npm run db:fresh:play`   | `db:reset` then `db:seed:play` — clean rebuild plus bulk data               |
+| `npm run db:test`         | pgTAP DB/RLS tests                                                          |
+| `npm run db:types`        | Regenerate `src/lib/supabase/database.types.ts`                             |
 
 ---
 
@@ -246,6 +252,7 @@ verifies the caller's JWT, rate-limits per user, and calls Mapbox with `MAPBOX_S
 
 - **Local:** put the token in `app/supabase/functions/.env` (copy `.env.example`) and run
   `npm run functions:serve`.
+
 - **Hosted:** `npx supabase secrets set MAPBOX_SECRET_TOKEN=...`, then
   `npx supabase functions deploy geocode`.
 
@@ -264,6 +271,34 @@ npm run build && npm start     # then open http://localhost:8787
 ```
 
 Authenticated responses and coordinates are never cached — only the public shell.
+
+### Web Push notifications
+
+Notifications are available when the PWA is installed and enabled in Settings. A trigger on
+`messages` calls the stateless `push-dispatch` Edge Function through `pg_net`; the service worker
+shows one summary notification (`X unread chats` for multiple unread threads).
+
+- **Local setup:**
+  1. `npm run vapid:generate` once. Put the public key in `app/.env.local` as
+     `VITE_VAPID_PUBLIC_KEY` and both keys in `app/supabase/functions/.env` as
+     `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (plus `VAPID_SUBJECT` and
+     `PUSH_DISPATCH_SECRET=local-dev-push-dispatch-secret`).
+  2. `make db-fresh` seeds `push_dispatch_url` / `push_dispatch_secret` into local Vault via
+     `supabase/seeds/push_local.sql` (URL defaults to `host.docker.internal:54321`).
+  3. `make up` and run `npm run functions:serve` if not already part of `make up`.
+- **Hosted one-time setup:**
+  - Generate permanent production VAPID keys once; back them up. Treat them as permanent: changing
+    them invalidates every existing subscription.
+  - Add the public key as the GitHub Actions secret `VITE_VAPID_PUBLIC_KEY`.
+  - From `app/`: `npx supabase secrets set PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=...
+    VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:noreply@getplateia.com --yes`.
+  - Create hosted Vault secrets `push_dispatch_url =
+    https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/push-dispatch` and
+    `push_dispatch_secret` equal to `PUSH_DISPATCH_SECRET`.
+  - Deploy functions (`supabase functions deploy --remote=... --use-api`; CI also deploys
+    `push-dispatch` with `--no-verify-jwt`, and the handler validates `x-push-secret` itself).
+- **Troubleshooting:** missing Vault entries or function secrets make the trigger a harmless no-op
+  and `push-dispatch` return 503/401/403 rather than failing message inserts.
 
 ---
 
@@ -296,87 +331,118 @@ No production Node host. Two static sites on Cloudflare Pages + Supabase backend
 getplateia.com       → landing_page/ (static)
 app.getplateia.com   → app/dist/ (SPA + PWA)
 mail.getplateia.com  → email DNS (SPF/DKIM/DMARC)
-Supabase             → Auth / Postgres / Realtime / geocode Edge Function
+Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Edge Functions
 ```
 
 ### App — Cloudflare Pages
 
 - Project root directory: `app`
+
 - Build command: `npm run build`
+
 - Build output directory: `dist`
-- Environment variables (build-time): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+
+- Environment variables (build-time): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`,
+  `VITE_VAPID_PUBLIC_KEY`
+
 - Custom domain: `app.getplateia.com`
+
 - `app/public/_redirects` adds the SPA fallback; `app/public/_headers` keeps `index.html`/`sw.js`
   uncached and hashed assets immutable. Both are copied into `dist/` by Vite.
-- Supabase Auth `site_url` and `additional_redirect_urls` must include `https://app.getplateia.com`.
-- Deploy the Edge Function separately: `npx supabase secrets set MAPBOX_SECRET_TOKEN=...` then
-  `npx supabase functions deploy geocode`.
+
+- Supabase Auth `site_url` and `additional_redirect_urls` must include
+  `https://app.getplateia.com`.
+
+- Deploy the Edge Functions separately: `npx supabase secrets set MAPBOX_SECRET_TOKEN=...
+  PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=... --yes`
+  then `npx supabase functions deploy geocode` and
+  `npx supabase functions deploy push-dispatch --no-verify-jwt`.
 
 ### Landing — Cloudflare Pages
 
 - No build step. Deploy `landing_page/` directly:
-  `npx wrangler pages deploy landing_page --project-name plateia-landing`
-  (or connect the repo in Pages with root `landing_page` and no build command).
+  `npx wrangler pages deploy landing_page --project-name plateia-landing` (or connect the repo in
+  Pages with root `landing_page` and no build command).
+
 - Custom domain: `getplateia.com`
+
 - All CTAs point at `https://app.getplateia.com`.
+
 - Deployed automatically by CI on push to `main` when `landing_page/**` changes.
 
 ### DNS (Cloudflare)
 
 - Apex `getplateia.com` → landing Pages project
+
 - `app.getplateia.com` → app Pages project
+
 - Mail records (`SPF`, `DKIM`, and return-path) for the chosen email provider, DNS-only
 
 ---
 
 ## Production email (pre-launch runbook)
 
-Sign-in is **email-code only**, so email delivery is on the critical path: if SMTP fails, nobody can
-sign in. Local dev uses Mailpit; production must use a real transactional provider — Supabase's
+Sign-in is **email-code only**, so email delivery is on the critical path: if SMTP fails, nobody
+can sign in. Local dev uses Mailpit; production must use a real transactional provider — Supabase's
 built-in SMTP is not for production.
 
 ### Before launch
 
-1. **Domain + DNS.** Use a dedicated sending subdomain (e.g. `mail.yourdomain`) so its reputation is
-   isolated from the main domain. On Cloudflare, mail-related records (`MX`, `TXT`, DKIM `CNAME`s)
-   must be **DNS only** (grey cloud), never proxied.
+1. **Domain + DNS.** Use a dedicated sending subdomain (e.g. `mail.yourdomain`) so its reputation
+   is isolated from the main domain. On Cloudflare, mail-related records (`MX`, `TXT`, DKIM
+   `CNAME`s) must be **DNS only** (grey cloud), never proxied.
+
 2. **Pick a provider** with SMTP credentials Supabase can use:
    - **Resend** — simplest setup, free tier covers early sign-ins.
+
    - **Postmark** — strong transactional/OTP deliverability, paid.
+
    - **SES** — cheapest at scale; request production access early (sandbox exit can take days).
-   Check the provider's EU data-processing terms / region for GDPR.
+     Check the provider's EU data-processing terms / region for GDPR.
+
 3. **Set DNS records from the provider:**
    - **SPF** — exactly one `TXT` record (`v=spf1 include:... ~all`); never add a second.
+
    - **DKIM** — all records the provider issues, DNS-only.
+
    - **DMARC** — start permissive and watch aggregate reports:
      `v=DMARC1; p=none; rua=mailto:dmarc@yourdomain`, then tighten to `p=quarantine` / `p=reject`
      once aligned.
+
    - Add any custom `MAIL FROM` / return-path record the provider requires.
+
 4. **Configure hosted Supabase Auth** (dashboard → Authentication → SMTP Settings / Emails). These
    are **not** applied by `supabase db push` and live only in the hosted project:
    - Custom SMTP: host, port (`587` STARTTLS), username, password, sender email on the verified
      domain, sender name `Plateia`.
+
    - `site_url` and `additional_redirect_urls` = the real production origin.
+
    - Paste the branded template from
      [`app/supabase/templates/magic_link.html`](./app/supabase/templates/magic_link.html) into the
      Magic Link template (keep it **code-only — no link**; see `DESIGN.md` → _Deferred_).
+
    - Raise the hosted **email rate limits** (the default `email_sent` is far too low for launch);
      the `100` in `config.jsonc` is local-only so e2e does not exhaust it.
+
    - If OTP expiry changes from one hour, update both `otp_expiry` and the template copy.
 
 ### Verify before pointing users at it
 
 - Send real codes to Gmail, Outlook.com, iCloud and a corporate mailbox. Check inbox placement and
   delivery latency (users are waiting on the code).
+
 - Check SPF, DKIM and DMARC alignment with mail-tester.com / MXToolbox / Google Postmaster Tools.
+
 - Confirm the code from the real email signs in on web and an installed PWA.
+
 - Watch the provider dashboard for bounces and complaints.
 
 ### During an outage
 
 Supabase supports one SMTP config, so a provider outage blocks all sign-ins. Keep provider status
-pages bookmarked, monitor auth email failures / run a synthetic sign-in check (Milestone 3), and keep
-the swapping-in a backup provider's SMTP credentials documented and fast.
+pages bookmarked, monitor auth email failures / run a synthetic sign-in check (Milestone 3), and
+keep the swapping-in a backup provider's SMTP credentials documented and fast.
 
 ---
 
@@ -417,8 +483,8 @@ the swapping-in a backup provider's SMTP credentials documented and fast.
 ## Status
 
 MVP complete: auth, onboarding, post composer, cards/list deck with filters, Interested shortlist,
-live chat, report/block, TTL expiry, and an installable PWA. Deferred (see `DESIGN.md`): chat
-media, phone-OTP verification badge, reviews, payments, push notifications, native wrappers,
+live chat, report/block, TTL expiry, installable PWA, and Web Push notifications. Deferred (see
+`DESIGN.md`): chat media, phone-OTP verification badge, reviews, payments, native wrappers,
 category/tag filters, map UI.
 
 ---
@@ -446,16 +512,20 @@ _Deferred_.
 - [ ] **`src/lib/supabase/database.types.ts` is unused.** Nothing imports it — either wire it up or
       stop generating it.
 
+- [x] Change expiration granularity: presets now run `5m · 30m · 1h · 3h · 6h · 12h · 1d · 3d · 7d · 14d · 30d`
+      (default/max 7d).
+
 ### Product
 
 - [x] **Prompt mobile-browser users to install the PWA.** Bottom sheet appears only on mobile,
-  non-installed browsers, once; dismisses by storing a `localStorage` timestamp
-  (`plateia.installPrompt.dismissedAt`). Shows iOS Share-sheet or Android browser-menu steps.
+      non-installed browsers, once; dismisses by storing a `localStorage` timestamp
+      (`plateia.installPrompt.dismissedAt`). Shows iOS Share-sheet or Android browser-menu steps.
 
 - [ ] **Smart bottom safe-area padding.** `env(safe-area-inset-bottom)` is non-zero for both
-  obscuring nav bars and thin gesture indicators. Add a small JS probe (platform + inset
-  threshold) to shrink padding for gesture-bar devices while preserving full inset for 3-button
-  navigation; re-measure on resize/visibility change. Revisit exact insets with Capacitor later.
+      obscuring nav bars and thin gesture indicators. Add a small JS probe (platform + inset
+      threshold) to shrink padding for gesture-bar devices while preserving full inset for 3-button
+      navigation; re-measure on resize/visibility change. Revisit exact insets with Capacitor
+      later.
 
 - [ ] **The play seed has no social graph.** `make db-seed-play` creates users and posts but no
       swipes, threads or messages, so Chats and Interested are always empty in playtest mode.

@@ -283,7 +283,27 @@ within free quota.
 
 - [ ] Keep a note of any bugs/feedback; don't change schema without a migration
 
-## 12. Beta ops notes
+## 12. Web push notifications (hosted, one-time)
+
+**Cost: €0** (Supabase Edge Functions + Vault within free tier; no Apple/Google account needed).
+
+- [ ] Generate permanent production VAPID keys (`cd app && npm run vapid:generate`); back up the
+      private key; never rotate casually (rotation invalidates every subscription)
+- [ ] Add GitHub Actions secret `VITE_VAPID_PUBLIC_KEY` with the public key
+- [ ] Set Edge Function secrets from `app/`: `npx supabase secrets set PUSH_DISPATCH_SECRET=<random>
+      VAPID_PUBLIC_KEY=<public> VAPID_PRIVATE_KEY=<private>
+      VAPID_SUBJECT=mailto:noreply@getplateia.com --yes`
+- [ ] Create hosted Vault secrets in the Supabase SQL editor:
+      `push_dispatch_url = https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/push-dispatch` and
+      `push_dispatch_secret = <same PUSH_DISPATCH_SECRET>`
+- [ ] Deploy functions (`supabase functions deploy --remote=neyifepkwurnflvlzkpo --use-api --yes`,
+      then `push-dispatch` with `--no-verify-jwt`; CI also does this)
+- [ ] Confirm the function rejects missing/wrong `x-push-secret` with 401/403, and that the
+      Postgres trigger enqueues via `pg_net` (check Supabase logs / send a real message)
+- [ ] On a real installed phone: enable Message notifications in Settings, close the app, receive
+      a message, verify single-thread tap opens the thread and multi-thread summary opens Chats
+
+## 13. Beta ops notes
 
 **Cost: €0/mo ongoing on free tiers**; only pay if you choose Supabase Pro ($25/mo) or exceed free
 quotas (email >100/day, Mapbox >100k geocodes/mo).
@@ -296,4 +316,4 @@ quotas (email >100/day, Mapbox >100k geocodes/mo).
 - [ ] Watch email bounces/spam complaints in Resend dashboard
 
 - [ ] Known deferrable items: expired-post purge job, shared rate-limit store, in-app account
-      deletion, moderation console, web push
+      deletion, moderation console

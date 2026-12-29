@@ -6,19 +6,20 @@ export interface TtlOption {
 }
 
 export const TTL_OPTIONS: TtlOption[] = [
-  { label: '5m', seconds: 300 },
-  { label: '30m', seconds: 1800 },
-  { label: '1h', seconds: 3600 },
-  { label: '3h', seconds: 10800 },
-  { label: '6h', seconds: 21600 },
-  { label: '12h', seconds: 43200 },
-  { label: '1d', seconds: 86400 },
-  { label: '3d', seconds: 259200 },
-  { label: '7d', seconds: 604800 },
+  { label: "5m", seconds: 300 },
+  { label: "30m", seconds: 1800 },
+  { label: "1h", seconds: 3600 },
+  { label: "3h", seconds: 10800 },
+  { label: "6h", seconds: 21600 },
+  { label: "12h", seconds: 43200 },
+  { label: "1d", seconds: 86400 },
+  { label: "3d", seconds: 259200 },
+  { label: "7d", seconds: 604800 },
+  { label: "14d", seconds: 1209600 },
+  { label: "30d", seconds: 2592000 },
 ];
 
-export const DEFAULT_TTL_SECONDS = 604800;
-export const MAX_TTL_SECONDS = 604800;
+export const MAX_TTL_SECONDS = 2592000;
 
 export function isValidTtl(seconds: number): boolean {
   return TTL_OPTIONS.some((option) => option.seconds === seconds);
@@ -27,33 +28,33 @@ export function isValidTtl(seconds: number): boolean {
 /** Returns an error code, or null when valid. */
 export function validatePostText(text: string): string | null {
   const trimmed = text.trim();
-  if (trimmed.length === 0) return 'empty';
-  if (text.length > POST_TEXT_MAX) return 'too_long';
+  if (trimmed.length === 0) return "empty";
+  if (text.length > POST_TEXT_MAX) return "too_long";
   return null;
 }
 
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-  ['day', 86400000],
-  ['hour', 3600000],
-  ['minute', 60000],
+  ["day", 86400000],
+  ["hour", 3600000],
+  ["minute", 60000],
 ];
 
 export function relativeTime(iso: string, nowMs: number = Date.now()): string {
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return '';
+  if (Number.isNaN(then)) return "";
   const diff = then - nowMs;
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
   const abs = Math.abs(diff);
   for (const [unit, ms] of UNITS) {
     if (abs >= ms) return rtf.format(Math.round(diff / ms), unit);
   }
-  return rtf.format(Math.round(diff / 1000), 'second');
+  return rtf.format(Math.round(diff / 1000), "second");
 }
 
 /** Human label for how long until a post expires. */
 export function expiryLabel(iso: string, nowMs: number = Date.now()): string {
   const ms = new Date(iso).getTime() - nowMs;
-  if (Number.isNaN(ms)) return '';
-  if (ms <= 0) return 'expired';
-  return relativeTime(iso, nowMs).replace(/^in /, 'expires in ');
+  if (Number.isNaN(ms)) return "";
+  if (ms <= 0) return "expired";
+  return relativeTime(iso, nowMs).replace(/^in /, "expires in ");
 }
