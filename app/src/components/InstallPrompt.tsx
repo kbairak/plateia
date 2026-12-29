@@ -67,7 +67,7 @@ export function InstallPrompt() {
     <Sheet open={open} onClose={dismiss}>
       <h3 className="mb-1 text-base font-bold">Install Plateia</h3>
       <p className="mb-3 text-sm text-slate-500">
-        Add Plateia to your home screen for quicker access.
+        Add Plateia to your home screen for quicker access and message notifications.
       </p>
       <ol className="mb-4 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
         {steps.map((step) => (
