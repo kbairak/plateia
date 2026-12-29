@@ -25,12 +25,14 @@ Product decisions live in [`DESIGN.md`](./DESIGN.md); the implementation plan is
 | Layer    | Tech                                                                           |
 | -------- | ------------------------------------------------------------------------------ |
 | Frontend | Vite + React (SPA), React Router, Tailwind v4, `vite-plugin-pwa`               |
-| API      | Node + Express — serves the built SPA + `/api/health`; geocode is an Edge Function  |
+| API      | Supabase Edge Functions (geocode); no production Node process                       |
 | Backend  | Supabase: Postgres + PostGIS, Auth (emailed code), Realtime, RLS, Edge Functions    |
 | Tests    | Vitest (unit), pgTAP (DB/RLS), Playwright (e2e)                                    |
 
-One Node process serves the static SPA and `/api/health`; address search calls the authenticated
-Supabase `geocode` Edge Function, so the Mapbox token stays server-side.
+Production is two static sites: the landing page at `getplateia.com` and the SPA/PWA at
+`app.getplateia.com`. The browser talks directly to Supabase for auth/data/realtime and to the
+authenticated `geocode` Edge Function; the Mapbox token stays server-side. The Node/Express process
+is only kept for local production-build preview (`npm start`).
 
 ---
 
@@ -45,7 +47,7 @@ help_tinder/
 ├── Makefile                  # repo-root wrapper over the app's npm scripts (`make help`)
 └── app/
     ├── src/                  # React app (pages, components, domain logic, supabase client)
-    ├── server/               # Express static host + health endpoint
+    ├── server/               # local preview only: dist/ + /api/health (not deployed)
     ├── supabase/             # migrations, seeds, pgTAP tests, templates, Edge Functions, config
     ├── e2e/                  # Playwright specs + helpers
     ├── scripts/gen-icons.mjs # generates PWA PNG icons (no image deps)
@@ -283,6 +285,49 @@ Authenticated responses and coordinates are never cached — only the public she
 
 - TTL expiry is a `pg_cron` job, but reads also filter on `expires_at > now()`, so correctness
   never depends on cron.
+
+---
+
+## Deployment (static hosting)
+
+No production Node host. Two static sites on Cloudflare Pages + Supabase backend:
+
+```
+getplateia.com       → landing_page/ (static)
+app.getplateia.com   → app/dist/ (SPA + PWA)
+mail.getplateia.com  → email DNS (SPF/DKIM/DMARC)
+Supabase             → Auth / Postgres / Realtime / geocode Edge Function
+```
+
+### App — Cloudflare Pages
+
+- Project root directory: `app`
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Environment variables (build-time): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+- Custom domain: `app.getplateia.com`
+- `app/public/_redirects` adds the SPA fallback; `app/public/_headers` keeps `index.html`/`sw.js`
+  uncached and hashed assets immutable. Both are copied into `dist/` by Vite.
+- Supabase Auth `site_url` and `additional_redirect_urls` must include `https://app.getplateia.com`.
+- Deploy the Edge Function separately: `npx supabase secrets set MAPBOX_SECRET_TOKEN=...` then
+  `npx supabase functions deploy geocode`.
+
+### Landing — Cloudflare Pages
+
+- No build step. Deploy `landing_page/` directly:
+  `npx wrangler pages deploy landing_page --project-name plateia-landing`
+  (or connect the repo in Pages with root `landing_page` and no build command).
+- Custom domain: `getplateia.com`
+- All CTAs point at `https://app.getplateia.com`.
+
+The existing GitHub Pages workflow (`.github/workflows/pages.yml`) also publishes `landing_page/`;
+pick one host for the apex domain and disable/remove the other to avoid drift.
+
+### DNS (Cloudflare)
+
+- Apex `getplateia.com` → landing Pages project
+- `app.getplateia.com` → app Pages project
+- Mail records (`SPF`, `DKIM`, and return-path) for the chosen email provider, DNS-only
 
 ---
 

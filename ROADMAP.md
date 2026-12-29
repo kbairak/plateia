@@ -30,8 +30,9 @@ Foundations before a private beta. Nothing in M1 works without them.
 - [x] **CI** (already a README todo): on push run `make lint`, `make typecheck`, `make test`,
       `make db-seed && make db-test`, `make e2e`.
 
-- [ ] **Domain + DNS.** Buy the domain, put DNS on Cloudflare (free), and pick a dedicated sending
-      subdomain (e.g. `mail.yourdomain`) for email reputation.
+- [ ] **Domain + DNS.** Buy `getplateia.com`, put DNS on Cloudflare (free), and plan the split:
+      apex = landing page, `app.getplateia.com` = SPA/PWA, `mail.getplateia.com` (or provider
+      return-path) = email sending domain.
 
 - [ ] **Real email delivery.** Local uses Mailpit. Supabase's built-in SMTP is explicitly not for
       production, so configure custom SMTP (Resend / Postmark / SES) and set SPF, DKIM and DMARC
@@ -57,16 +58,18 @@ yet.
 
 ## Steps
 
-1. **Hosting.** Deploy the same-origin setup: static `dist/` + the Node process serving `/api`.
-   Options and their trade-offs are in the cost table.
+1. **Static hosting.** Deploy `landing_page/` at `getplateia.com` and `app/dist/` at
+   `app.getplateia.com` on Cloudflare Pages (no production Node host). Configure the SPA fallback
+   (`_redirects`), cache headers (`_headers`), and build-time `VITE_*` env vars. See README →
+   _Deployment (static hosting)_.
 
 2. **Production Supabase.** Create the project in `eu-central`, `supabase link`, apply migrations
    (`supabase db push`). Set `auth.site_url` and `auth.additional_redirect_urls` to the real domain
    in the hosted project — they currently point at `localhost:5178`, and this is exactly the class
    of bug you already hit locally with the magic-link port.
 
-3. **Production env vars.** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `PORT`. Only `VITE_*`
-   reaches the browser.
+3. **Production env vars.** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (build-time on Pages).
+   Only `VITE_*` reaches the browser.
 
 4. **Mapbox + geocode Edge Function.** Mapbox account + secret token; set it with
    `npx supabase secrets set MAPBOX_SECRET_TOKEN=...` and deploy `npx supabase functions deploy
@@ -89,11 +92,11 @@ yet.
 
 ### Deployment & versioning strategy
 
-- **One artifact per release.** Static SPA and API deploy together; they're the same origin by
-  design.
+- **One artifact per release.** Static SPA deploy + Supabase Edge Function deployments ship
+  together; the landing page deploys separately. `VITE_*` values are baked in at build time.
 
-- **Preview per PR** (optional): a throwaway environment for the API; Supabase branching for a
-  preview database is a paid feature, so a shared staging project is the cheaper route.
+- **Preview per PR** (optional): Cloudflare Pages preview deploys for the SPA; Supabase branching
+  for a preview database is a paid feature, so a shared staging project is the cheaper route.
 
 - **Migrations are expand → migrate → contract.** Always additive and backwards compatible, so the
   _old_ code keeps working while the _new_ code rolls out. Never rename a column in one step.
@@ -102,11 +105,12 @@ yet.
   a later release.
 
 - **Service worker updates are the sharp edge.** `registerType: 'autoUpdate'` means a new build can
-  swap underneath a running session. Either keep the API compatible for N-1 releases, or switch to
-  `'prompt'` and show "new version — reload". Don't serve a new API to an old cached SPA.
+  swap underneath a running session. Either keep the Supabase/Edge Function contract compatible for
+  N-1 releases, or switch to `'prompt'` and show "new version — reload". Don't serve a new backend
+  to an old cached SPA.
 
-- **Rollback:** redeploy the previous build (the API is stateless). Migrations are additive, so a
-  code rollback doesn't need a schema rollback.
+- **Rollback:** redeploy the previous static build (and previous Edge Function deployment if it
+  changed). Migrations are additive, so a code rollback doesn't need a schema rollback.
 
 - **Cache policy:** hashed assets immutable, `index.html` and the SW short-lived. Never cache
   authenticated responses or coordinates — the current workbox config already gets this right.
@@ -118,10 +122,10 @@ yet.
 | Domain               | ~$12/yr     | —              | `.com`; `.app`/`.dev` similar and force HTTPS                                                           |
 | DNS/CDN/WAF          | —           | $0             | Cloudflare free tier                                                                                    |
 | **Supabase Pro**     | —           | **$25/mo**     | Free tier (500 MB) _pauses after 7 days idle_ and has no backups — not launchable                       |
-| API + static hosting | —           | $5–10/mo       | Fly.io ~$2–5 for a small always-on box; Render Starter $7; Railway $5 credit + usage; Hetzner CX22 ~$4  |
+| Static hosting (landing + app) | —    | $0        | Cloudflare Pages free tier; no Node host                        |
 | Transactional email  | —           | $0 → $20/mo    | Resend free 3,000/mo (100/day); Postmark $15/mo for 10k; SES ~$0.10/1,000. **Every sign-in sends one.** |
 | Mapbox geocoding     | —           | $0             | Free tier covers ~100k requests/mo; usage-based beyond                                                  |
-| **Total**            | **~$12/yr** | **~$30–45/mo** | ~$370–550/yr                                                                                            |
+| **Total**            | **~$12/yr** | **~$25–45/mo** | ~$310–550/yr                                                                                            |
 
 Hidden costs: a weekend of DNS/TLS/SMTP debugging, and ongoing moderation time.
 
@@ -153,8 +157,8 @@ chat — with the install prompt, push notifications and multi-instance rate lim
    - **`push_subscriptions` table** — `user_id`, `endpoint`, `p256dh`, `auth`, `platform`,
      `created_at`, `last_seen`; RLS for the owner, service role for the sender. One row per device.
 
-   - **Sender** — a Supabase Database Webhook on `messages` INSERT → the Node API → `web-push` with
-     VAPID keys. The API gains a shared-secret-guarded route and the service role key.
+   - **Sender** — a Supabase Database Webhook on `messages` INSERT → a Supabase Edge Function →
+     `web-push` with VAPID keys. The function gains a shared-secret guard and the service role key.
 
    - **Permission UX** — must come from a tap (a Settings toggle), so **on iOS gate it on being
      installed**: in a Safari tab `Notification` is undefined and no request is possible.
@@ -327,12 +331,12 @@ the ongoing burden of two more release pipelines.
 
 | Scenario                                                                     | Monthly  | Yearly        |
 | ---------------------------------------------------------------------------- | -------- | ------------- |
-| **Lean** (Supabase Pro, one small API box, free tiers everywhere, no stores) | ~$30–35  | ~$400         |
+| **Lean** (Supabase Pro, free static hosting, free tiers everywhere, no stores) | ~$25–35  | ~$300–400    |
 | **Public PWA + stores** (adds Apple, cheap OTA, free observability)          | ~$40–60  | ~$500–700     |
 | **Comfortable** (paid Sentry/analytics, OTA, bigger host, email at volume)   | ~$80–120 | ~$1,000–1,400 |
 
 Scale drivers, in order of when they'll bite: **emails sent** (one per sign-in), **Supabase tier**
-(database size and egress), **Mapbox** (past ~100k geocodes/mo), then API compute.
+(database size and egress), **Mapbox** (past ~100k geocodes/mo), then Edge Function invocations.
 
 ---
 

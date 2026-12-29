@@ -34,27 +34,6 @@
   }
 
   /* ------------------------------------------------------------------------
-     Placeholder links: show a helpful toast instead of a dead navigation
-     ------------------------------------------------------------------------ */
-  const linkToast = document.getElementById('link-toast');
-  let linkToastTimer = 0;
-  const placeholderMessages = {
-    app: 'Placeholder app link — add the live Plateia URL before publishing.',
-  };
-
-  document.querySelectorAll('[data-placeholder-link]').forEach((link) => {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      if (!linkToast) return;
-      linkToast.textContent =
-        placeholderMessages[link.dataset.placeholderLink] || placeholderMessages.app;
-      linkToast.classList.add('is-visible');
-      window.clearTimeout(linkToastTimer);
-      linkToastTimer = window.setTimeout(() => linkToast.classList.remove('is-visible'), 3400);
-    });
-  });
-
-  /* ------------------------------------------------------------------------
      Hero swipe deck
      ------------------------------------------------------------------------ */
   const deck = document.getElementById('deck');
