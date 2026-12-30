@@ -558,3 +558,10 @@ _Deferred_.
 
 - [ ] Native wrappers, push notifications, chat media, map UI — the rest of `DESIGN.md`'s deferred
       list.
+
+---
+
+## License
+
+Plateia is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`). Copyright (c) 2026 Konstantinos Bairaktaris.
