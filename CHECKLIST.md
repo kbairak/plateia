@@ -310,10 +310,6 @@ quotas (email >100/day, Mapbox >100k geocodes/mo).
 
 - [ ] Keep secrets in Supabase/Cloudflare dashboards only — never commit them
 
-- [ ] If a tester asks for account deletion before in-app deletion exists: delete their auth user
-      from Supabase Dashboard (cascades owned rows)
-
 - [ ] Watch email bounces/spam complaints in Resend dashboard
 
-- [ ] Known deferrable items: expired-post purge job, shared rate-limit store, in-app account
-      deletion, moderation console
+- [ ] Known deferrable items: expired-post purge job, shared rate-limit store, moderation console

@@ -11,7 +11,7 @@ import {
   getPushSubscription,
   type PushAvailability,
 } from '../lib/push/notifications';
-import { Banner, Button, TextField, Toggle } from '../components/ui';
+import { Banner, Button, Sheet, TextField, Toggle } from '../components/ui';
 
 const NSFW_KEY = 'plateia.nsfw';
 
@@ -42,6 +42,9 @@ export default function Settings() {
   const [notification, setNotification] = useState<NotificationState>({ status: 'loading' });
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -110,6 +113,26 @@ export default function Settings() {
   // suggestion leaves the old pin in place (the RPC coalesces), so say so.
   const labelChanged = place.areaLabel.trim() !== (profile?.area_label ?? '');
   const pinKept = Boolean(profile?.has_location) && place.longitude === null && labelChanged;
+
+  async function deleteAccount() {
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await api.deleteMyAccount();
+      setDeleteOpen(false);
+      await signOut();
+    } catch {
+      setDeleteError('Could not delete your account. Try again.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function closeDeletePopup() {
+    if (deleteBusy) return;
+    setDeleteOpen(false);
+    setDeleteError(null);
+  }
 
   async function save() {
     setError(null);
@@ -233,6 +256,44 @@ export default function Settings() {
           Sign out
         </Button>
       </div>
+
+      <div className="border-t border-slate-200 pt-4">
+        <Button variant="danger" className="w-full" onClick={() => setDeleteOpen(true)}>
+          Delete my account
+        </Button>
+      </div>
+
+      <Sheet open={deleteOpen} onClose={closeDeletePopup}>
+        <h3 className="mb-1 text-base font-bold">Delete your account?</h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          This permanently deletes your profile, posts, chats and messages. It cannot be undone.
+        </p>
+        {deleteError && (
+          <div className="mb-3">
+            <Banner kind="error" onClose={() => setDeleteError(null)}>
+              {deleteError}
+            </Banner>
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="danger"
+            className="w-full"
+            disabled={deleteBusy}
+            onClick={() => void deleteAccount()}
+          >
+            {deleteBusy ? 'Deleting…' : 'Delete account'}
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            disabled={deleteBusy}
+            onClick={closeDeletePopup}
+          >
+            Cancel
+          </Button>
+        </div>
+      </Sheet>
 
       <p className="text-xs text-slate-400">Plateia · the neighborhood square</p>
     </div>

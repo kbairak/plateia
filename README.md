@@ -538,7 +538,11 @@ _Deferred_.
 - [ ] **The play seed has no social graph.** `make db-seed-play` creates users and posts but no
       swipes, threads or messages, so Chats and Interested are always empty in playtest mode.
 
-- [ ] **Account deletion** (and "sign out everywhere"). Nothing removes a user today.
+- [x] **Account deletion.** Settings → **Delete my account** (red, confirmed); deletes the auth
+      user and cascades owned data.
+
+- [ ] **Sign out everywhere.** Individual account deletion cascades sessions, but there is no
+      separate "sign out all devices" control outside deletion.
 
 - [ ] **Moderation review UI.** Reports already queue to `public.reports`; there is no screen to
       act on them.

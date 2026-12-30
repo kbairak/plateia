@@ -25,3 +25,26 @@ test('settings edits handle and area through the geocoded location field', async
   await expect(page.getByLabel('Display name')).toHaveValue('nina2');
   await expect(page.getByPlaceholder(/Exarchia/)).toHaveValue('Kolonaki');
 });
+
+test('delete my account is red, confirms, and signs out after deletion', async ({ page }) => {
+  const email = await createConfirmedUser('delete-account');
+  await signIn(page, email);
+  await completeOnboarding(page, 'deleter', 'Exarchia');
+  await page.getByRole('link', { name: 'Settings' }).click();
+
+  const deleteTrigger = page.getByRole('button', { name: 'Delete my account' });
+  await expect(deleteTrigger).toHaveClass(/bg-red-700/);
+  await deleteTrigger.click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Delete your account?');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/settings/);
+
+  await deleteTrigger.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.goto('/deck');
+  await expect(page).toHaveURL(/\/login/);
+});

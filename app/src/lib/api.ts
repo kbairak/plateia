@@ -218,6 +218,9 @@ export const api = {
   deletePushSubscription: (endpoint: string) =>
     rpc<void>('delete_push_subscription', { p_endpoint: endpoint }),
 
+  // account ------------------------------------------------------------------
+  deleteMyAccount: () => rpc<void>('delete_my_account'),
+
   // safety -------------------------------------------------------------------
   reportPost: (postId: string, reason: string) =>
     rpc<void>('report_post', { p_post_id: postId, p_reason: reason }),
