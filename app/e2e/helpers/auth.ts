@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 const URL = process.env.VITE_SUPABASE_URL ?? '';
 const ANON = process.env.VITE_SUPABASE_ANON_KEY ?? '';
@@ -66,11 +66,75 @@ export async function signIn(page: Page, email: string): Promise<void> {
   await page.goto('/deck');
 }
 
+/** Deterministic geocode success so E2E does not depend on Mapbox/Edge Functions. */
+export async function mockGeocodeSuccess(page: Page): Promise<void> {
+  const headers = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+    'access-control-allow-methods': 'POST, OPTIONS',
+  };
+  await page.route('**/functions/v1/geocode', async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
+    let query = '';
+    try {
+      query = ((request.postDataJSON() as { query?: string } | null)?.query ?? '').trim();
+    } catch {
+      query = '';
+    }
+    const area = query || 'Exarchia';
+    await route.fulfill({
+      status: 200,
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        results: [
+          {
+            id: 'mock-place',
+            label: `${area}, Test Region`,
+            areaLabel: area,
+            longitude: 23.7275,
+            latitude: 37.9838,
+          },
+        ],
+      }),
+    });
+  });
+}
+
+interface LocationLabels {
+  resolve: string;
+  suggestions: string;
+  warning: string;
+}
+
+/** Click Resolve location and pick the first suggestion (or accept the failure warning). */
+export async function resolveLocation(
+  page: Page,
+  labels: LocationLabels = {
+    resolve: 'Resolve location',
+    suggestions: 'Location suggestions',
+    warning: "We couldn't pin your area.",
+  },
+): Promise<void> {
+  await page.getByRole('button', { name: labels.resolve }).click();
+  const suggestions = page.getByRole('list', { name: labels.suggestions });
+  const warning = page.getByText(labels.warning);
+  await expect(suggestions.or(warning)).toBeVisible({ timeout: 15_000 });
+  if (await suggestions.isVisible()) {
+    await suggestions.getByRole('button').first().click();
+  }
+}
+
 /** Complete the onboarding form (handle + area + languages already defaulted). */
 export async function completeOnboarding(page: Page, handle: string, area: string): Promise<void> {
   await page.waitForURL('**/onboarding', { timeout: 15_000 });
+  await mockGeocodeSuccess(page);
   await page.getByLabel('Display name').fill(handle);
   await page.getByPlaceholder(/Exarchia/).fill(area);
+  await resolveLocation(page);
   await page.getByRole('button', { name: 'Enter the square' }).click();
   await page.waitForURL('**/deck', { timeout: 15_000 });
 }

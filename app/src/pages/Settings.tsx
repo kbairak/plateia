@@ -6,7 +6,12 @@ import { useAuth } from '../app/AuthProvider';
 import { useLocale } from '../app/LocaleProvider';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { UiLanguageSwitcher } from '../components/UiLanguageSwitcher';
-import { LocationField, type LocationValue } from '../components/LocationField';
+import {
+  LocationField,
+  type LocationFieldHandle,
+  type LocationStatus,
+  type LocationValue,
+} from '../components/LocationField';
 import {
   currentPushAvailability,
   disableNotifications,
@@ -29,6 +34,7 @@ export default function Settings() {
   const { profile, refreshProfile, signOut } = useAuth();
   const { locale, changeLocale } = useLocale();
   const navigate = useNavigate();
+  const locationRef = useRef<LocationFieldHandle>(null);
 
   const [handle, setHandle] = useState(profile?.handle ?? '');
   const [place, setPlace] = useState<LocationValue>({
@@ -37,6 +43,9 @@ export default function Settings() {
     latitude: null,
   });
   const [languages, setLanguages] = useState<string[] | null>(profile?.languages ?? null);
+  const [locationStatus, setLocationStatus] = useState<LocationStatus>(
+    profile?.has_location ? 'resolved' : 'idle',
+  );
   const [showNsfw, setShowNsfw] = useState(() => localStorage.getItem(NSFW_KEY) === '1');
   const [notification, setNotification] = useState<NotificationState>({ status: 'loading' });
   const [notificationBusy, setNotificationBusy] = useState(false);
@@ -110,11 +119,11 @@ export default function Settings() {
     setNotificationBusy(false);
   }
 
-  // The profile never exposes coordinates (by design), so we can't prefill the
-  // pin — only whether one exists. Editing the label without picking a new
-  // suggestion leaves the old pin in place (the RPC coalesces), so say so.
+  // The profile never exposes coordinates (by design), so an existing pin is
+  // represented by has_location. Editing the label drops it and requires a new
+  // resolution before saving (or an explicit area-only fallback warning).
   const labelChanged = place.areaLabel.trim() !== (profile?.area_label ?? '');
-  const pinKept = Boolean(profile?.has_location) && place.longitude === null && labelChanged;
+  const savePending = locationStatus === 'searching' || locationStatus === 'results';
 
   async function saveLocale(next: string) {
     setLocaleBusy(true);
@@ -158,10 +167,23 @@ export default function Settings() {
   async function save() {
     setError(null);
     setSaved(false);
+    if (handle.trim().length === 0) {
+      setError(t('settings.errorHandle'));
+      return;
+    }
     if (!languages || languages.length === 0) {
       setError(t('settings.errorLanguages'));
       return;
     }
+    if (place.areaLabel.trim().length === 0) {
+      setError(t('settings.errorArea'));
+      return;
+    }
+    if (labelChanged && locationStatus === 'idle') {
+      await locationRef.current?.resolve();
+      return;
+    }
+    if (savePending) return;
     try {
       await api.upsertProfile({
         handle: handle.trim(),
@@ -193,8 +215,14 @@ export default function Settings() {
         <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
           {t('settings.area')}
         </span>
-        <LocationField value={place} onChange={setPlace} />
-        {pinKept && <p className="mt-1 text-xs text-amber-600">{t('settings.areaKept')}</p>}
+        <LocationField
+          ref={locationRef}
+          value={place}
+          onChange={setPlace}
+          onStatusChange={setLocationStatus}
+          initialResolved={Boolean(profile?.has_location)}
+          showResolveButton
+        />
       </div>
 
       <div>
@@ -306,7 +334,9 @@ export default function Settings() {
       {saved && <Banner kind="info">{t('common.saved')}</Banner>}
 
       <div className="flex flex-col gap-2 pt-2">
-        <Button onClick={() => void save()}>{t('common.save')}</Button>
+        <Button onClick={() => void save()} disabled={savePending}>
+          {locationStatus === 'searching' ? t('onboarding.resolving') : t('common.save')}
+        </Button>
         <Button variant="ghost" onClick={() => navigate('/posts/mine')}>
           {t('settings.myPosts')}
         </Button>

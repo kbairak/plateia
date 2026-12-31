@@ -519,9 +519,9 @@ _Deferred_.
 - [x] **Add CI.** There is no `.github/workflows` at all. On push: `make lint`, `make typecheck`,
       `make test`, `make db-seed && make db-test`, `make e2e`.
 
-- [ ] **Make a pin removable.** `upsert_my_profile` does
-      `location = coalesce(excluded.location, profiles.location)`, so Settings can move a pin but
-      never clear it. Add an explicit flag (or a small RPC) for "un-pin me".
+- [ ] **Make a pin removable.** `upsert_my_profile` clears the pin when the area label changes
+      without new coordinates, but Settings still has no explicit "un-pin" action that keeps the
+      same label. Add a flag or small RPC for "un-pin me".
 
 - [ ] **NSFW toggle drift.** Settings writes `plateia.nsfw`, but an already-open Deck reads it only
       on mount. Dispatch an event (like `plateia:interested`) or lift it into a context.

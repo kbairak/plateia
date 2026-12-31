@@ -5,7 +5,11 @@ import { api } from '../lib/api';
 import { POST_TEXT_MAX, TTL_OPTIONS, validatePostText } from '../lib/domain/posts';
 import { LANGUAGE_OPTIONS } from '../lib/domain/languages';
 import { useAuth } from '../app/AuthProvider';
-import { LocationField, type LocationValue } from '../components/LocationField';
+import {
+  LocationField,
+  type LocationStatus,
+  type LocationValue,
+} from '../components/LocationField';
 import { Banner, Button, Chip, Segmented, TextArea } from '../components/ui';
 
 export default function Post() {
@@ -23,6 +27,7 @@ export default function Post() {
     longitude: null,
     latitude: null,
   });
+  const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -93,7 +98,11 @@ export default function Post() {
         <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('post.where')}</span>
         <Segmented
           value={isRemote ? 'remote' : 'local'}
-          onChange={(value) => setIsRemote(value === 'remote')}
+          onChange={(value) => {
+            const remote = value === 'remote';
+            setIsRemote(remote);
+            if (remote) setLocationStatus('idle');
+          }}
           options={[
             { value: 'local', label: t('post.local') },
             { value: 'remote', label: t('post.remote') },
@@ -101,7 +110,12 @@ export default function Post() {
         />
         {!isRemote && (
           <div className="mt-3">
-            <LocationField value={place} onChange={setPlace} />
+            <LocationField
+              value={place}
+              onChange={setPlace}
+              onStatusChange={setLocationStatus}
+              showResolveButton
+            />
           </div>
         )}
       </div>
@@ -133,7 +147,11 @@ export default function Post() {
 
       {error && <Banner kind="error">{error}</Banner>}
 
-      <Button className="w-full" disabled={busy} onClick={() => void publish()}>
+      <Button
+        className="w-full"
+        disabled={busy || locationStatus === 'searching' || (!isRemote && locationStatus === 'results')}
+        onClick={() => void publish()}
+      >
         {busy ? t('post.publishing') : t('post.publish')}
       </Button>
     </div>

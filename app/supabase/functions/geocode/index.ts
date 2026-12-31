@@ -107,7 +107,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const url = new URL(MAPBOX_URL);
     url.searchParams.set('q', query);
     url.searchParams.set('limit', '5');
-    url.searchParams.set('types', 'address,street,place,locality,neighborhood');
+    // Area-level only: profiles/posts store a rough area label, not a street address.
+    url.searchParams.set('types', 'place,locality,neighborhood');
     url.searchParams.set('access_token', mapboxToken);
 
     const response = await fetch(url, { signal: AbortSignal.timeout(8000) });

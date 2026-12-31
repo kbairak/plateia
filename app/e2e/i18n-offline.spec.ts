@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { assertLocalSupabase, createConfirmedUser } from './helpers/auth';
+import { assertLocalSupabase, createConfirmedUser, mockGeocodeSuccess, resolveLocation } from './helpers/auth';
 
 test.beforeAll(() => assertLocalSupabase());
 
@@ -54,8 +54,10 @@ test('built PWA keeps the localized app shell available offline after switching 
   });
 
   await signInWithCode(page, email);
+  await mockGeocodeSuccess(page);
   await page.getByLabel('Display name').fill('offline-user');
   await page.getByPlaceholder(/Exarchia/).fill('Exarchia');
+  await resolveLocation(page);
   await page.getByRole('button', { name: 'Enter the square' }).click();
   await page.waitForURL('**/deck', { timeout: 15_000 });
 

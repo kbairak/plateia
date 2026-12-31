@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { assertLocalSupabase, completeOnboarding, createConfirmedUser, signIn } from './helpers/auth';
+import {
+  assertLocalSupabase,
+  completeOnboarding,
+  createConfirmedUser,
+  resolveLocation,
+  signIn,
+} from './helpers/auth';
 
 test.beforeAll(() => assertLocalSupabase());
 
@@ -17,6 +23,7 @@ test('settings edits handle and area through the geocoded location field', async
 
   await page.getByLabel('Display name').fill('nina2');
   await area.fill('Kolonaki');
+  await resolveLocation(page);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
 

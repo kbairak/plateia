@@ -4,6 +4,8 @@ import {
   completeOnboarding,
   createAdminClient,
   createConfirmedUser,
+  mockGeocodeSuccess,
+  resolveLocation,
   signIn,
 } from './helpers/auth';
 
@@ -43,8 +45,14 @@ test.describe('Greek browser defaults', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'el');
 
     await expect(page.getByRole('group', { name: 'Γλώσσα διεπαφής' })).toHaveCount(0);
+    await mockGeocodeSuccess(page);
     await page.getByLabel('Εμφανιζόμενο όνομα').fill('ελένη');
     await page.getByPlaceholder(/Εξάρχεια/).fill('Εξάρχεια');
+    await resolveLocation(page, {
+      resolve: 'Εντοπισμός περιοχής',
+      suggestions: 'Προτάσεις τοποθεσίας',
+      warning: 'Δεν ήταν δυνατός ο εντοπισμός',
+    });
     await page.getByRole('button', { name: 'Μπείτε στην πλατεία' }).click();
     await page.waitForURL('**/deck', { timeout: 15_000 });
     await expect(page.locator('html')).toHaveAttribute('lang', 'el');

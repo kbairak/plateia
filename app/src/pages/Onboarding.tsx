@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
@@ -6,7 +6,12 @@ import { localesToLanguageCodes } from '../lib/domain/languages';
 import { useLocale } from '../app/LocaleProvider';
 import { useAuth } from '../app/AuthProvider';
 import { LanguagePicker } from '../components/LanguagePicker';
-import { LocationField, type LocationValue } from '../components/LocationField';
+import {
+  LocationField,
+  type LocationFieldHandle,
+  type LocationStatus,
+  type LocationValue,
+} from '../components/LocationField';
 import { Banner, Button, TextField } from '../components/ui';
 
 export default function Onboarding() {
@@ -14,10 +19,12 @@ export default function Onboarding() {
   const { locale } = useLocale();
   const { profile, refreshProfile, user } = useAuth();
   const navigate = useNavigate();
+  const locationRef = useRef<LocationFieldHandle>(null);
 
   const [handle, setHandle] = useState('');
   const [place, setPlace] = useState<LocationValue>({ areaLabel: '', longitude: null, latitude: null });
   const [languages, setLanguages] = useState<string[] | null>(null);
+  const [locationStatus, setLocationStatus] = useState<LocationStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -39,25 +46,30 @@ export default function Onboarding() {
   // profile resolves after an auth-state transition.
   if (profile) return <Navigate to="/deck" replace />;
 
-  async function submit() {
-    setError(null);
+  function validate() {
     if (handle.trim().length === 0) {
       setError(t('onboarding.errorHandle'));
-      return;
+      return false;
     }
     if (!languages || languages.length === 0) {
       setError(t('onboarding.errorLanguages'));
-      return;
+      return false;
     }
     if (place.areaLabel.trim().length === 0) {
       setError(t('onboarding.errorArea'));
-      return;
+      return false;
     }
+    return true;
+  }
+
+  async function submit() {
+    setError(null);
+    if (!validate()) return;
     setBusy(true);
     try {
       await api.upsertProfile({
         handle: handle.trim(),
-        languages,
+        languages: languages!,
         longitude: place.longitude,
         latitude: place.latitude,
         areaLabel: place.areaLabel.trim() || null,
@@ -72,6 +84,21 @@ export default function Onboarding() {
     }
   }
 
+  async function primaryAction() {
+    setError(null);
+    if (!validate()) return;
+    if (locationStatus === 'idle') {
+      await locationRef.current?.resolve();
+      return;
+    }
+    if (locationStatus === 'searching' || locationStatus === 'results') return;
+    await submit();
+  }
+
+  const searching = locationStatus === 'searching';
+  const needsResolve = locationStatus === 'idle';
+  const showPrimary = locationStatus !== 'results';
+
   return (
     <div className="mx-auto flex h-full max-w-md flex-col bg-slate-50">
       <div className="flex-1 space-y-4 overflow-auto p-5">
@@ -81,23 +108,36 @@ export default function Onboarding() {
         <TextField label={t('onboarding.displayName')} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={t('onboarding.displayNamePlaceholder')} />
 
         <div>
-          <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('onboarding.area')}</span>
-          <LocationField value={place} onChange={setPlace} />
-        </div>
-
-        <div>
           <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('onboarding.languages')}</span>
           <LanguagePicker value={languages} onChange={setLanguages} />
           <p className="mt-1 text-xs text-slate-500">{t('onboarding.languagesHint')}</p>
         </div>
 
+        <div>
+          <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('onboarding.area')}</span>
+          <LocationField
+            ref={locationRef}
+            value={place}
+            onChange={setPlace}
+            onStatusChange={setLocationStatus}
+          />
+        </div>
+
         {error && <Banner kind="error">{error}</Banner>}
 
-        <div className="pt-2">
-          <Button className="w-full" onClick={() => void submit()} disabled={busy}>
-            {busy ? t('onboarding.saving') : t('onboarding.enter')}
-          </Button>
-        </div>
+        {showPrimary && (
+          <div className="pt-2">
+            <Button className="w-full" onClick={() => void primaryAction()} disabled={busy || searching}>
+              {searching
+                ? t('onboarding.resolving')
+                : needsResolve
+                  ? t('onboarding.resolve')
+                  : busy
+                    ? t('onboarding.saving')
+                    : t('onboarding.enter')}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
