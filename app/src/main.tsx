@@ -6,10 +6,12 @@ import { AuthProvider } from './app/AuthProvider';
 import { LocaleProvider } from './app/LocaleProvider';
 import { router } from './app/router';
 import { initAppI18n } from './i18n/bootstrap';
+import { syncAppViewport } from './lib/pwa/viewport';
 import './index.css';
 
 registerSW({ immediate: true });
 initAppI18n();
+syncAppViewport();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
