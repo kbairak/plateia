@@ -5,7 +5,8 @@ import type { PostCard } from '../../lib/types';
 import type { SwipeDirection } from '../../lib/types';
 import { PostMeta } from './PostMeta';
 
-const THRESHOLD = 120;
+const THRESHOLD = 85;
+const VELOCITY_THRESHOLD = 500;
 
 /**
  * Swipeable card. Drag is one input; the parent always renders Skip/Interested
@@ -33,10 +34,10 @@ export function SwipeCard({
   function handleEnd(_e: unknown, info: PanInfo) {
     setDragging(false);
     if (disabled || decided.current) return;
-    if (info.offset.x > THRESHOLD || info.velocity.x > 700) {
+    if (info.offset.x > THRESHOLD || info.velocity.x > VELOCITY_THRESHOLD) {
       decided.current = true;
       onDecide('interested');
-    } else if (info.offset.x < -THRESHOLD || info.velocity.x < -700) {
+    } else if (info.offset.x < -THRESHOLD || info.velocity.x < -VELOCITY_THRESHOLD) {
       decided.current = true;
       onDecide('skipped');
     }
