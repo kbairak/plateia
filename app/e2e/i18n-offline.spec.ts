@@ -80,7 +80,7 @@ test('built PWA keeps the localized app shell available offline after switching 
     await expect(page.locator('html')).toHaveAttribute('lang', 'el');
     // The cached shell renders localized copy from the bundled catalog offline.
     await expect(page.getByText('Καλώς ήρθατε')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Μπείτε στην πλατεία' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Εντοπισμός περιοχής' })).toBeVisible();
   } finally {
     await context.setOffline(false);
   }
