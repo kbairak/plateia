@@ -1,4 +1,5 @@
 import type { PostCard } from '../../lib/types';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../ui';
 import { PostMeta } from './PostMeta';
 
@@ -14,6 +15,7 @@ export function PostList({
   onSkip: (post: PostCard) => void;
   onReport: (post: PostCard) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <ul className="space-y-3 p-4">
       {posts.map((post) => (
@@ -21,14 +23,14 @@ export function PostList({
           <p className="mb-3 break-words text-[16px] font-semibold leading-snug">{post.post_text}</p>
           <div className="mb-3 flex items-center justify-between">
             <PostMeta post={post} />
-            <span className="text-[12px] text-slate-400">Anonymous</span>
+            <span className="text-[12px] text-slate-400">{t('postList.anonymous')}</span>
           </div>
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onInterested(post)}>
-              Interested
+              {t('postList.interested')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onSkip(post)}>
-              Skip
+              {t('postList.skip')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onReport(post)}>
               ⋯

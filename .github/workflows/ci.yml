@@ -16,6 +16,8 @@ jobs:
     defaults:
       run:
         working-directory: app
+    env:
+      TX_TOKEN: ${{ secrets.TX_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -30,7 +32,17 @@ jobs:
           perl Makefile.PL
           make
           sudo make install
+      - name: Install Transifex CLI
+        uses: transifex/cli-action@v2
+        with:
+          token: ${{ secrets.TX_TOKEN }}
+          version: v1.6.17
+          args: --version
+      - name: Add Transifex CLI to PATH
+        run: echo "/tmp/tx" >> "$GITHUB_PATH"
       - run: npm ci
+      - name: Pull reviewed translations
+        run: npm run translations:pull:reviewed
       - run: npm run lint
       - run: make -C .. lint-sql
       - run: npm run typecheck
@@ -94,6 +106,7 @@ jobs:
           EOF
       - run: npm run db:fresh
       - run: npm run test:e2e
+      - run: npm run test:e2e:offline
 
   deploy:
     name: Deploy production
@@ -115,6 +128,7 @@ jobs:
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
+      TX_TOKEN: ${{ secrets.TX_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,6 +152,16 @@ jobs:
         run: |
           supabase functions deploy --remote="$SUPABASE_PROJECT_REF" --yes --use-api
           supabase functions deploy push-dispatch --remote="$SUPABASE_PROJECT_REF" --yes --use-api --no-verify-jwt
+      - name: Install Transifex CLI
+        uses: transifex/cli-action@v2
+        with:
+          token: ${{ secrets.TX_TOKEN }}
+          version: v1.6.17
+          args: --version
+      - name: Add Transifex CLI to PATH
+        run: echo "/tmp/tx" >> "$GITHUB_PATH"
+      - name: Pull reviewed translations
+        run: npm run translations:pull:reviewed
       - name: Sync auth email template
         run: node scripts/sync-auth-template.mjs
       - name: Build SPA
@@ -157,7 +181,15 @@ jobs:
           before="${{ github.event.before }}"
           if [ "$before" = "0000000000000000000000000000000000000000" ]; then
             changed=true
-          elif git diff --quiet "$before" "$GITHUB_SHA" -- landing_page; then
+          elif git diff --quiet "$before" "$GITHUB_SHA" -- \
+            landing_page \
+            app/scripts/build-landing.mjs \
+            app/scripts/validate-i18n.mjs \
+            app/scripts/lib/catalogs.mjs \
+            app/package.json \
+            app/package-lock.json \
+            .github/workflows/ci.yml \
+            && [ -z "$(git status --porcelain -- landing_page/i18n)" ]; then
             changed=false
           else
             changed=true
@@ -167,7 +199,7 @@ jobs:
       - name: Deploy landing page to Cloudflare Pages
         if: steps.landing.outputs.changed == 'true'
         run: >-
-          npx --yes wrangler@4 pages deploy ../landing_page
+          npx --yes wrangler@4 pages deploy ../landing_page/dist
           --project-name plateia-landing
           --branch main
           --commit-hash "$GITHUB_SHA"

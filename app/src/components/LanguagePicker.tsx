@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Sheet } from './ui';
 import { languageSummary, searchLanguages } from '../lib/domain/languages';
 
@@ -6,12 +7,14 @@ import { languageSummary, searchLanguages } from '../lib/domain/languages';
 export function LanguagePicker({
   value,
   onChange,
-  label = 'Languages',
+  label,
 }: {
   value: string[] | null;
   onChange: (next: string[] | null) => void;
   label?: string;
 }) {
+  const { t } = useTranslation();
+  const accessibleLabel = label ?? t('languages.label');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const options = useMemo(() => searchLanguages(query), [query]);
@@ -28,20 +31,20 @@ export function LanguagePicker({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={label}
+        aria-label={accessibleLabel}
         className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left text-[15px]"
       >
-        <span className="flex-1 truncate">{languageSummary(value)}</span>
+        <span className="flex-1 truncate">{languageSummary(value, t)}</span>
         <span className="text-slate-400">▾</span>
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)}>
-        <h3 className="mb-1 text-base font-bold">Languages</h3>
-        <p className="mb-3 text-xs text-slate-500">Remote reach is only useful if you can read it.</p>
+        <h3 className="mb-1 text-base font-bold">{t('languages.label')}</h3>
+        <p className="mb-3 text-xs text-slate-500">{t('languages.hint')}</p>
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search languages…"
+          placeholder={t('languages.searchPlaceholder')}
           className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600"
         />
         <button
@@ -51,7 +54,7 @@ export function LanguagePicker({
             !value ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white text-slate-700'
           }`}
         >
-          Any language
+          {t('languages.any')}
         </button>
         <div className="max-h-72 overflow-auto">
           {options.map((option) => {
@@ -69,7 +72,7 @@ export function LanguagePicker({
               </label>
             );
           })}
-          {options.length === 0 && <p className="py-6 text-center text-sm text-slate-400">No matches.</p>}
+          {options.length === 0 && <p className="py-6 text-center text-sm text-slate-400">{t('languages.noMatches')}</p>}
         </div>
       </Sheet>
     </>

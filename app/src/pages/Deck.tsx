@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import type { DeckSort, DeckView, PostCard, Reach, SwipeDirection } from '../lib/types';
 import {
@@ -19,6 +20,7 @@ import { Banner, Button, EmptyState, LoadMore, Segmented, Splash, Toggle } from 
 const SWIPE_HELP_IDLE_MS = 15_000;
 
 export default function Deck() {
+  const { t } = useTranslation();
   const { profile } = useAuth();
 
   const [reach, setReach] = useState<Reach>('near');
@@ -67,13 +69,13 @@ export default function Deck() {
       setPosts(page.rows);
       setCursorState({ key: filterKey, cursor: page.nextCursor });
     } catch {
-      setError('Could not load posts. Check your connection and try again.');
+      setError(t('deck.errorLoad'));
       setPosts([]);
       setCursorState({ key: filterKey, cursor: null });
     } finally {
       setLoading(false);
     }
-  }, [reach, sort, radius, includeNsfw, languages, filterKey]);
+  }, [reach, sort, radius, includeNsfw, languages, filterKey, t]);
 
   const loadMore = useCallback(async () => {
     if (cursorState.key !== filterKey || !cursorState.cursor) return;
@@ -93,11 +95,11 @@ export default function Deck() {
       });
       setCursorState({ key: filterKey, cursor: page.nextCursor });
     } catch {
-      setError('Could not load more posts.');
+      setError(t('deck.errorMore'));
     } finally {
       setLoadingMore(false);
     }
-  }, [cursorState, filterKey, reach, sort, radius, includeNsfw, languages]);
+  }, [cursorState, filterKey, reach, sort, radius, includeNsfw, languages, t]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 250);
@@ -110,14 +112,14 @@ export default function Deck() {
     try {
       await api.swipePost(post.post_id, direction);
       if (direction === 'interested') {
-        setToast('Added to Interested — keep browsing');
+        setToast(t('deck.toastInterested'));
         setUndoPost(null);
       } else {
-        setToast('Skipped');
+        setToast(t('deck.toastSkipped'));
         setUndoPost(post);
       }
     } catch {
-      setToast('No longer available');
+      setToast(t('deck.toastUnavailable'));
       setUndoPost(null);
     } finally {
       setPosts((prev) => prev.filter((p) => p.post_id !== post.post_id));
@@ -135,7 +137,7 @@ export default function Deck() {
       setPosts((prev) => (prev.some((p) => p.post_id === post.post_id) ? prev : [post, ...prev]));
       setActivityAt(Date.now());
     } catch {
-      setToast('Could not undo that skip.');
+      setToast(t('deck.toastUndoError'));
     }
   }
 
@@ -179,23 +181,23 @@ export default function Deck() {
             value={reach}
             onChange={setReach}
             options={[
-              { value: 'near', label: 'Near me' },
-              { value: 'remote', label: 'Remote' },
-              { value: 'all', label: 'All' },
+              { value: 'near', label: t('deck.near') },
+              { value: 'remote', label: t('deck.remote') },
+              { value: 'all', label: t('deck.all') },
             ]}
           />
           <Segmented
             value={view}
             onChange={setView}
             options={[
-              { value: 'cards', label: 'Cards' },
-              { value: 'list', label: 'List' },
+              { value: 'cards', label: t('deck.cards') },
+              { value: 'list', label: t('deck.list') },
             ]}
           />
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="w-14 text-xs text-slate-500">Distance</span>
+          <span className="w-14 text-xs text-slate-500">{t('deck.distance')}</span>
           <input
             type="range"
             min={RADIUS_MIN}
@@ -205,13 +207,13 @@ export default function Deck() {
             onChange={(e) => setRadius(Number(e.target.value))}
             className="flex-1 accent-teal-700"
           />
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{radius} km</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">{t('deck.radius', { radius })}</span>
           <Segmented
             value={sort}
             onChange={setSort}
             options={[
-              { value: 'recent', label: 'Recent' },
-              { value: 'nearest', label: 'Nearest', disabled: !isNearestValid(reach) },
+              { value: 'recent', label: t('deck.recent') },
+              { value: 'nearest', label: t('deck.nearest'), disabled: !isNearestValid(reach) },
             ]}
           />
         </div>
@@ -220,17 +222,17 @@ export default function Deck() {
           <div className="flex-1">
             <LanguagePicker value={languages} onChange={setLanguages} />
           </div>
-          <Toggle checked={includeNsfw} onChange={setIncludeNsfw} label="Show NSFW" />
+          <Toggle checked={includeNsfw} onChange={setIncludeNsfw} label={t('deck.showNsfw')} />
         </div>
       </div>
 
       {error && <div className="p-4"><Banner kind="error">{error}</Banner></div>}
-      {loading && posts.length === 0 && <Splash label="Finding posts…" />}
+      {loading && posts.length === 0 && <Splash label={t('deck.loading')} />}
 
       {!loading && posts.length === 0 && !error && (
         <EmptyState
-          title="Nothing here right now."
-          hint="Try widening the distance, switching to All, or enabling Show NSFW."
+          title={t('deck.emptyTitle')}
+          hint={t('deck.emptyHint')}
         />
       )}
 
@@ -262,7 +264,7 @@ export default function Deck() {
           <div className="flex justify-center gap-3 pt-2">
             <button
               type="button"
-              aria-label="Skip"
+              aria-label={t('deck.skip')}
               disabled={busy}
               onClick={() => void decide(top, 'skipped')}
               className="flex h-16 w-16 items-center justify-center rounded-full border border-slate-200 bg-white text-2xl text-red-700 shadow-sm disabled:opacity-50"
@@ -271,7 +273,7 @@ export default function Deck() {
             </button>
             <button
               type="button"
-              aria-label="Interested"
+              aria-label={t('deck.interested')}
               disabled={busy}
               onClick={() => void decide(top, 'interested')}
               className="flex h-16 w-16 items-center justify-center rounded-full border border-slate-200 bg-white text-2xl text-teal-700 shadow-sm disabled:opacity-50"
@@ -281,7 +283,7 @@ export default function Deck() {
           </div>
           <div className="px-4 pb-4 pt-2">
             <Button variant="ghost" className="w-full" onClick={() => setReport(top)}>
-              Report / block this post
+              {t('deck.reportBlock')}
             </Button>
           </div>
         </>
@@ -298,7 +300,7 @@ export default function Deck() {
               onClick={() => void undoSkip(undoPost)}
               className="pointer-events-auto rounded-lg bg-white/15 px-2.5 py-1 font-bold text-teal-300 hover:bg-white/25"
             >
-              Undo
+              {t('deck.undo')}
             </button>
           )}
         </div>

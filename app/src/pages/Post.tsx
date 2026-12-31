@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { POST_TEXT_MAX, TTL_OPTIONS, validatePostText } from '../lib/domain/posts';
@@ -8,6 +9,7 @@ import { LocationField, type LocationValue } from '../components/LocationField';
 import { Banner, Button, Chip, Segmented, TextArea } from '../components/ui';
 
 export default function Post() {
+  const { t } = useTranslation();
   const { profile } = useAuth();
   const navigate = useNavigate();
 
@@ -28,15 +30,15 @@ export default function Post() {
     setError(null);
     const invalid = validatePostText(text);
     if (invalid === 'empty') {
-      setError('Write something first.');
+      setError(t('post.errorEmpty'));
       return;
     }
     if (ttl === null) {
-      setError('Choose how long your post should live.');
+      setError(t('post.errorTtl'));
       return;
     }
     if (!isRemote && place.areaLabel.trim().length === 0) {
-      setError('Add an area, or switch this post to Remote.');
+      setError(t('post.errorArea'));
       return;
     }
     setBusy(true);
@@ -53,7 +55,7 @@ export default function Post() {
       });
       navigate('/posts/mine', { state: { justPublished: true } });
     } catch {
-      setError('Could not publish. Try again in a moment.');
+      setError(t('post.errorPublish'));
     } finally {
       setBusy(false);
     }
@@ -62,39 +64,39 @@ export default function Post() {
   return (
     <div className="space-y-4 p-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">New post</h2>
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">{t('post.title')}</h2>
         <button type="button" className="text-sm font-semibold text-teal-700" onClick={() => navigate('/posts/mine')}>
-          My posts ›
+          {t('post.myPostsLink')}
         </button>
       </div>
-      <p className="-mt-2 text-sm text-slate-500">One note. Keep it human — direction is for the chat.</p>
+      <p className="-mt-2 text-sm text-slate-500">{t('post.subtitle')}</p>
 
       <TextArea
         value={text}
         maxLength={POST_TEXT_MAX}
         onChange={(e) => setText(e.target.value)}
-        placeholder="What do you need, or what can you offer?"
+        placeholder={t('post.placeholder')}
       />
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">How long should it live?</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('post.ttlHeading')}</span>
         <div className="flex flex-wrap gap-2">
           {TTL_OPTIONS.map((option) => (
             <Chip key={option.seconds} active={ttl === option.seconds} onClick={() => setTtl(option.seconds)}>
-              {option.label}
+              {t(option.labelKey)}
             </Chip>
           ))}
         </div>
       </div>
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Where</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('post.where')}</span>
         <Segmented
           value={isRemote ? 'remote' : 'local'}
           onChange={(value) => setIsRemote(value === 'remote')}
           options={[
-            { value: 'local', label: 'Local' },
-            { value: 'remote', label: 'Remote / anywhere' },
+            { value: 'local', label: t('post.local') },
+            { value: 'remote', label: t('post.remote') },
           ]}
         />
         {!isRemote && (
@@ -105,7 +107,7 @@ export default function Post() {
       </div>
 
       <label className="block">
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Language</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('post.language')}</span>
         <select
           value={lang}
           onChange={(e) => setLang(e.target.value)}
@@ -120,19 +122,19 @@ export default function Post() {
       </label>
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Content</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">{t('post.content')}</span>
         <Chip active={nsfw} onClick={() => setNsfw((v) => !v)}>
-          Mark as NSFW
+          {t('post.nsfwChip')}
         </Chip>
         <p className="mt-1 text-xs text-slate-500">
-          Hidden from people who haven't opted in. Untagged NSFW gets reported.
+          {t('post.nsfwHint')}
         </p>
       </div>
 
       {error && <Banner kind="error">{error}</Banner>}
 
       <Button className="w-full" disabled={busy} onClick={() => void publish()}>
-        {busy ? 'Publishing…' : 'Publish note'}
+        {busy ? t('post.publishing') : t('post.publish')}
       </Button>
     </div>
   );

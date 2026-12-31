@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase/client';
@@ -7,6 +8,7 @@ import { useAuth } from '../app/AuthProvider';
 import { Banner, Button, Splash } from '../components/ui';
 
 export default function ChatThread() {
+  const { t } = useTranslation();
   const { threadId } = useParams<{ threadId: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -29,11 +31,11 @@ export default function ChatThread() {
       // Opening a thread reads it: clears this row's unread highlight and badge.
       await api.markThreadRead(threadId).catch(() => {});
     } catch {
-      setError('Could not open this chat.');
+      setError(t('chatThread.errorOpen'));
     } finally {
       setLoading(false);
     }
-  }, [threadId]);
+  }, [threadId, t]);
 
   useEffect(() => {
     void load();
@@ -80,26 +82,26 @@ export default function ChatThread() {
       setText('');
       setError(null);
     } catch {
-      setError('Message failed to send.');
+      setError(t('chatThread.errorSend'));
     } finally {
       setSending(false);
     }
   }
 
-  if (loading) return <Splash label="Opening chat…" />;
-  if (!detail) return <div className="p-4"><Banner kind="error">{error ?? 'Chat not found.'}</Banner></div>;
+  if (loading) return <Splash label={t('chatThread.loading')} />;
+  if (!detail) return <div className="p-4"><Banner kind="error">{error ?? t('chatThread.notFound')}</Banner></div>;
 
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 bg-white px-4 py-2">
         <button type="button" className="text-sm font-semibold text-teal-700" onClick={() => navigate('/chats')}>
-          ‹ Chats
+          {t('chatThread.back')}
         </button>
         <div className="mt-1 font-bold">
           {detail.other_handle ? (
             <>@{detail.other_handle}</>
           ) : (
-            <span className="font-normal text-slate-400">Anonymous — hidden until they reply</span>
+            <span className="font-normal text-slate-400">{t('chatThread.anonymous')}</span>
           )}
         </div>
         <div className="truncate text-[12px] text-slate-500">{detail.post_excerpt}</div>
@@ -107,14 +109,14 @@ export default function ChatThread() {
 
       {detail.blocked && (
         <div className="p-3">
-          <Banner kind="error">You can't message this person. One of you has blocked the other.</Banner>
+          <Banner kind="error">{t('chatThread.blockedBanner')}</Banner>
         </div>
       )}
 
       <div className="flex-1 space-y-2.5 overflow-auto p-4">
         {messages.length === 0 && (
           <p className="mt-6 text-center text-[13px] text-slate-400">
-            Send a message to start the chat. Nothing is shared until you do.
+            {t('chatThread.empty')}
           </p>
         )}
         {messages.map((message) => {
@@ -143,11 +145,11 @@ export default function ChatThread() {
             if (e.key === 'Enter') void send();
           }}
           disabled={detail.blocked || sending}
-          placeholder={detail.blocked ? 'Blocked' : 'Write a message…'}
+          placeholder={detail.blocked ? t('chatThread.blockedPlaceholder') : t('chatThread.placeholder')}
           className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600 disabled:bg-slate-100"
         />
         <Button onClick={() => void send()} disabled={detail.blocked || sending}>
-          Send
+          {t('chatThread.send')}
         </Button>
       </div>
     </div>

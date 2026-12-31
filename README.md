@@ -43,6 +43,7 @@ help_tinder/
 ├── DESIGN.md                 # what/why (authoritative)
 ├── PLAN.md                   # implementation plan
 ├── ROADMAP.md                # taking it public: milestones, deploy strategy, costs
+├── TRANSLATING.md            # Transifex/catalog workflow for app + landing
 ├── README.md                 # this file
 ├── Makefile                  # repo-root wrapper over the app's npm scripts (`make help`)
 └── app/
@@ -336,7 +337,7 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 No production Node host. Two static sites on Cloudflare Pages + Supabase backend:
 
 ```
-getplateia.com       → landing_page/ (static)
+getplateia.com       → landing_page/dist/ (static localized pages)
 app.getplateia.com   → app/dist/ (SPA + PWA)
 mail.getplateia.com  → email DNS (SPF/DKIM/DMARC)
 Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Edge Functions
@@ -353,6 +354,9 @@ Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Ed
 - Environment variables (build-time): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`,
   `VITE_VAPID_PUBLIC_KEY`
 
+- Translation builds also require the GitHub Actions secret `TX_TOKEN`; CI pulls reviewed
+  translations before building (see [`TRANSLATING.md`](TRANSLATING.md)).
+
 - Custom domain: `app.getplateia.com`
 
 - `app/public/_redirects` adds the SPA fallback; `app/public/_headers` keeps `index.html`/`sw.js`
@@ -368,15 +372,23 @@ Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Ed
 
 ### Landing — Cloudflare Pages
 
-- No build step. Deploy `landing_page/` directly:
-  `npx wrangler pages deploy landing_page --project-name plateia-landing` (or connect the repo in
-  Pages with root `landing_page` and no build command).
+- Build step: `npm --prefix app run landing:build` (also part of `npm --prefix app run build`).
+  Compiles Nunjucks templates + enabled locale catalogs into `landing_page/dist/`.
+
+- Deploy `landing_page/dist/` directly:
+  `npx wrangler pages deploy landing_page/dist --project-name plateia-landing` (or connect the repo
+  in Pages with build command `npm --prefix app run landing:build` and output directory
+  `landing_page/dist`).
 
 - Custom domain: `getplateia.com`
 
 - All CTAs point at `https://app.getplateia.com`.
 
-- Deployed automatically by CI on push to `main` when `landing_page/**` changes.
+- Deployed automatically by CI on push to `main` when landing source/catalogs, landing build
+  tooling, or pulled reviewed translations change.
+
+- Translations workflow, Transifex projects, and `TX_TOKEN` setup are documented in
+  [`TRANSLATING.md`](TRANSLATING.md).
 
 ### DNS (Cloudflare)
 

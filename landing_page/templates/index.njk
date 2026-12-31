@@ -1,35 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ locale }}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Plateia — Make new friends. Enjoy meaningful experiences.</title>
+    <title>{{ t('meta.title') }}</title>
     <meta
       name="description"
-      content="Plateia is a neighborhood help board in your pocket. Ask for a hand, offer what you know, and let small favors turn into new friends and meaningful experiences."
+      content="{{ t('meta.description') }}"
     />
     <meta name="theme-color" content="#0f766e" />
-    <meta property="og:title" content="Plateia — Make new friends. Enjoy meaningful experiences." />
+    <meta property="og:title" content="{{ t('meta.ogTitle') }}" />
     <meta
       property="og:description"
-      content="A neighborhood help board in your pocket. Ask for a hand, offer what you know, and let small favors turn into something that matters."
+      content="{{ t('meta.ogDescription') }}"
     />
     <meta property="og:type" content="website" />
-    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="{{ canonicalUrl }}" />
+    {% for alt in alternates %}<link rel="alternate" hreflang="{{ alt.hreflang }}" href="{{ alt.href }}" />
+    {% endfor %}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&amp;family=Fraunces:ital,opsz,wght@0,9..144,500..900;1,9..144,500..900&amp;display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="/styles.css" />
     <script>
       document.documentElement.classList.add('js');
     </script>
-    <script src="script.js" defer></script>
+    <script src="/script.js" defer></script>
+    <script id="page-i18n" type="application/json">{{ scriptI18nJson | safe }}</script>
   </head>
   <body id="top">
-    <a class="skip-link" href="#main">Skip to content</a>
+    <a class="skip-link" href="#main">{{ t('skip') }}</a>
 
     <!-- Icon sprite -->
     <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -55,7 +59,7 @@
 
     <header class="site-header">
       <div class="container header-inner">
-        <a class="brand" href="#top" aria-label="Plateia — home">
+        <a class="brand" href="#top" aria-label="{{ t('brandHomeAria') }}">
           <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="#0f766e" />
             <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
@@ -63,21 +67,24 @@
           </svg>
           <span class="brand-text">
             <span class="brand-name">Plateia</span>
-            <span class="brand-tag">the neighborhood square</span>
+            <span class="brand-tag">{{ t('brandTagline') }}</span>
           </span>
         </a>
 
-        <nav class="site-nav" aria-label="Primary">
-          <a href="#how">How it works</a>
-          <a href="#why">Why Plateia</a>
-          <a href="#honest-note">The honest part</a>
+        <nav class="site-nav" aria-label="{{ t('navPrimaryAria') }}">
+          <a href="#how">{{ t('navHow') }}</a>
+          <a href="#why">{{ t('navWhy') }}</a>
+          <a href="#honest-note">{{ t('navHonest') }}</a>
+        </nav>
+        <nav class="lang-switch" aria-label="{{ t('languageSwitcherAria') }}">
+          {% for link in languageLinks %}<a href="{{ link.href }}" lang="{{ link.code }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
         </nav>
 
         <a
           class="btn btn--sm btn--primary header-cta"
           href="https://app.getplateia.com"
         >
-          Open Plateia
+          {{ t('openApp') }}
           <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
         </a>
       </div>
@@ -88,40 +95,38 @@
       <section class="hero" aria-labelledby="hero-title">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <p class="eyebrow reveal">A neighborhood help board for real life</p>
+            <p class="eyebrow reveal">{{ t('hero.eyebrow') }}</p>
             <h1 class="hero-title reveal" id="hero-title" style="--delay: 1">
-              Make new<br />
-              <em>friends.</em><br />
-              Enjoy meaningful<br />
+              {{ t('hero.titleLine1') }}<br />
+              <em>{{ t('hero.titleEm1') }}</em><br />
+              {{ t('hero.titleLine2') }}<br />
               <span class="scribble">
-                experiences.
+                {{ t('hero.titleLine3') }}
                 <svg class="scribble-svg" viewBox="0 0 420 20" preserveAspectRatio="none" aria-hidden="true">
                   <path d="M4 12C62 4 116 17 186 9C244 3 304 14 416 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" />
                 </svg>
               </span>
             </h1>
             <p class="hero-lede reveal" style="--delay: 2">
-              Plateia — Greek for <em>square</em> — is a help board in your pocket. Ask for a hand, offer
-              what you know, and let small favors turn into <strong>new friends</strong> and
-              <strong>meaningful experiences</strong>.
+              {{ t('hero.lede_html') | safe }}
             </p>
             <div class="hero-actions reveal" style="--delay: 3">
               <a
                 class="btn btn--primary btn--lg"
                 href="https://app.getplateia.com"
               >
-                Open Plateia
+                {{ t('openApp') }}
                 <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
               </a>
               <a class="btn btn--ghost btn--lg" href="#how">
-                See how it works
+                {{ t('hero.seeHow') }}
                 <svg class="icon" aria-hidden="true"><use href="#icon-arrow-down"></use></svg>
               </a>
             </div>
-            <ul class="hero-points reveal" style="--delay: 4" aria-label="Good to know">
-              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Local or remote</li>
-              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Text-only on purpose</li>
-              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>Anonymous until you chat</li>
+            <ul class="hero-points reveal" style="--delay: 4" aria-label="{{ t('hero.pointsAria') }}">
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>{{ t('hero.pointLocal') }}</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>{{ t('hero.pointText') }}</li>
+              <li><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>{{ t('hero.pointAnonymous') }}</li>
             </ul>
           </div>
 
@@ -133,8 +138,8 @@
             <div class="arch-wrap">
               <div class="float-note" aria-hidden="true">
                 <span class="float-pin"></span>
-                <span class="float-note-label">a note from your square</span>
-                <span class="float-note-text">“I'll bring the coffee.”</span>
+                <span class="float-note-label">{{ t('stage.floatLabel') }}</span>
+                <span class="float-note-text">{{ t('stage.floatText') }}</span>
               </div>
 
               <div class="arch">
@@ -142,88 +147,85 @@
 
                 <p class="stage-kicker">
                   <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
-                  πλατεία <span>·</span> the square
+                  πλατεία <span>·</span> {{ t('stage.square') }}
                 </p>
 
                 <div class="stage-head">
-                  <span class="stage-title">Today in your square</span>
+                  <span class="stage-title">{{ t('stage.today') }}</span>
                   <div class="stage-tabs" aria-hidden="true">
-                    <span class="stage-tab is-active" data-tab="near">Near me</span>
-                    <span class="stage-tab" data-tab="remote">Remote</span>
+                    <span class="stage-tab is-active" data-tab="near">{{ t('stage.near') }}</span>
+                    <span class="stage-tab" data-tab="remote">{{ t('stage.remote') }}</span>
                   </div>
                 </div>
 
-                <div class="deck" id="deck" role="group" aria-label="Interactive preview of notes in Plateia">
+                <div class="deck" id="deck" role="group" aria-label="{{ t('stage.deckAria') }}">
                   <article class="note-card is-top" data-pos="0" data-remote="false">
                     <div class="note-meta">
-                      <span class="tag tag--place">Koukaki · 1.2 km</span>
-                      <span class="tag tag--lang">English</span>
-                      <span class="tag tag--time">3 days left</span>
+                      <span class="tag tag--place">{{ t('note.card1Place') }}</span>
+                      <span class="tag tag--lang">{{ t('note.lang') }}</span>
+                      <span class="tag tag--time">{{ t('note.card1Time') }}</span>
                     </div>
                     <p class="note-body">
-                      New around here and still don't know many people. Looking for a walking buddy who
-                      can show me the good bakery — I'll bring the coffee.
+                      {{ t('note.card1Body') }}
                     </p>
                     <div class="note-foot">
-                      <span>Anonymous until you chat</span>
-                      <span><strong>4</strong> interested</span>
+                      <span>{{ t('note.footAnonymous') }}</span>
+                      <span>{{ t('note.interested', { count: 4 }) }}</span>
                     </div>
-                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
-                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                    <span class="stamp stamp--yes" aria-hidden="true">{{ t('note.stampInterested') }}</span>
+                    <span class="stamp stamp--no" aria-hidden="true">{{ t('note.stampSkip') }}</span>
                   </article>
 
                   <article class="note-card" data-pos="1" data-remote="false" aria-hidden="true" inert>
                     <div class="note-meta">
-                      <span class="tag tag--place">Ano Poli · 2.4 km</span>
-                      <span class="tag tag--lang">English</span>
-                      <span class="tag tag--time">5 days left</span>
+                      <span class="tag tag--place">{{ t('note.card2Place') }}</span>
+                      <span class="tag tag--lang">{{ t('note.lang') }}</span>
+                      <span class="tag tag--time">{{ t('note.card2Time') }}</span>
                     </div>
                     <p class="note-body">
-                      I've got a drill, a free Saturday, and a soft spot for wonky bookshelves. Happy to
-                      help you put yours up.
+                      {{ t('note.card2Body') }}
                     </p>
                     <div class="note-foot">
-                      <span>Anonymous until you chat</span>
-                      <span><strong>7</strong> interested</span>
+                      <span>{{ t('note.footAnonymous') }}</span>
+                      <span>{{ t('note.interested', { count: 7 }) }}</span>
                     </div>
-                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
-                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                    <span class="stamp stamp--yes" aria-hidden="true">{{ t('note.stampInterested') }}</span>
+                    <span class="stamp stamp--no" aria-hidden="true">{{ t('note.stampSkip') }}</span>
                   </article>
 
                   <article class="note-card" data-pos="2" data-remote="true" aria-hidden="true" inert>
                     <div class="note-meta">
-                      <span class="tag tag--remote">Remote</span>
-                      <span class="tag tag--lang">English</span>
-                      <span class="tag tag--time">6 days left</span>
+                      <span class="tag tag--remote">{{ t('stage.remote') }}</span>
+                      <span class="tag tag--lang">{{ t('note.lang') }}</span>
+                      <span class="tag tag--time">{{ t('note.card3Time') }}</span>
                     </div>
                     <p class="note-body">
-                      Trying to learn Greek before my trip. Could someone practice with me for 20 minutes?
-                      I can trade beginner Spanish or very patient listening.
+                      {{ t('note.card3Body') }}
                     </p>
                     <div class="note-foot">
-                      <span>Anonymous until you chat</span>
-                      <span><strong>3</strong> interested</span>
+                      <span>{{ t('note.footAnonymous') }}</span>
+                      <span>{{ t('note.interested', { count: 3 }) }}</span>
                     </div>
-                    <span class="stamp stamp--yes" aria-hidden="true">Interested</span>
-                    <span class="stamp stamp--no" aria-hidden="true">Skip</span>
+                    <span class="stamp stamp--yes" aria-hidden="true">{{ t('note.stampInterested') }}</span>
+                    <span class="stamp stamp--no" aria-hidden="true">{{ t('note.stampSkip') }}</span>
                   </article>
                 </div>
 
                 <div class="stage-foot">
                   <button class="deck-btn deck-btn--skip" type="button" data-deck="no">
                     <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg>
-                    Skip
+                    {{ t('deck.skip') }}
                   </button>
-                  <span class="deck-count" id="deck-count">1 of 3</span>
+                  <span class="deck-count" id="deck-count">{{ countLabelInitial }}</span>
                   <button class="deck-btn deck-btn--yes" type="button" data-deck="yes">
-                    Interested
+                    {{ t('deck.interested') }}
                     <svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
                   </button>
                 </div>
               </div>
 
               <div class="float-badge" aria-hidden="true">
-                <span>say<br />hello</span>
+                <span>{{ t('deck.sayHello') }}</span>
                 <svg class="icon"><use href="#icon-spark"></use></svg>
               </div>
             </div>
@@ -237,20 +239,20 @@
       <div class="ticker" aria-hidden="true">
         <div class="ticker-track">
           <div class="ticker-group">
-            <span class="ticker-item">make new friends <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>enjoy meaningful experiences</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item">ask for a hand <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>offer what you know</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item">show up for your square <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>stay a while</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.1') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.2') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.3') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.4') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.5') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.6') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
           </div>
           <div class="ticker-group">
-            <span class="ticker-item">make new friends <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>enjoy meaningful experiences</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item">ask for a hand <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>offer what you know</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item">show up for your square <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
-            <span class="ticker-item"><em>stay a while</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.1') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.2') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.3') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.4') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item">{{ t('ticker.5') }} <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
+            <span class="ticker-item"><em>{{ t('ticker.6') }}</em> <svg class="icon ticker-star"><use href="#icon-spark"></use></svg></span>
           </div>
         </div>
       </div>
@@ -260,15 +262,14 @@
         <div class="container">
           <div class="section-head reveal">
             <div>
-              <p class="eyebrow">How it works</p>
+              <p class="eyebrow">{{ t('how.eyebrow') }}</p>
               <h2 class="section-title" id="how-title">
-                From a scrap of a note<br />
-                to something that <em>matters.</em>
+                {{ t('how.titleLine1') }}<br />
+                {{ t('how.titleLine2') }} <em>{{ t('how.titleEm') }}</em>
               </h2>
             </div>
             <p class="section-lede">
-              No profiles to polish. No endless feed. Just three small steps between “I could use a hand”
-              and “I'm glad I asked.”
+              {{ t('how.lede') }}
             </p>
           </div>
 
@@ -277,59 +278,56 @@
               <div class="step-art step-art--note" aria-hidden="true">
                 <div class="mini-composer">
                   <div class="mini-bar">
-                    <span class="mini-bar-title"><span class="mini-dot"></span>New note</span>
+                    <span class="mini-bar-title"><span class="mini-dot"></span>{{ t('mini.newNote') }}</span>
                     <span class="mini-bar-tag">πλατεία</span>
                   </div>
                   <p class="mini-composer-text">
-                    I can help you put up shelves. I own a drill and I'm not afraid to use it.
+                    {{ t('mini.composerText') }}
                   </p>
                   <div class="mini-chips">
-                    <span class="mini-chip mini-chip--active">Near me</span>
-                    <span class="mini-chip">3 days</span>
-                    <span class="mini-chip">English</span>
+                    <span class="mini-chip mini-chip--active">{{ t('mini.near') }}</span>
+                    <span class="mini-chip">{{ t('mini.threeDays') }}</span>
+                    <span class="mini-chip">{{ t('mini.english') }}</span>
                   </div>
                   <div class="mini-actions">
-                    <span>Anonymous until chat</span>
-                    <span class="mini-post">Post note <svg class="icon"><use href="#icon-arrow-up-right"></use></svg></span>
+                    <span>{{ t('mini.anonymous') }}</span>
+                    <span class="mini-post">{{ t('mini.postNote') }} <svg class="icon"><use href="#icon-arrow-up-right"></use></svg></span>
                   </div>
                 </div>
               </div>
               <div class="step-heading">
                 <span class="step-num">01</span>
-                <h3>Leave a note.</h3>
+                <h3>{{ t('step1.title') }}</h3>
               </div>
               <p>
-                Say what you need or what you can offer — a shelf put up, a language practiced, a Saturday
-                walk. Choose nearby or remote, and set when it expires. No title, no category, no fuss.
+                {{ t('step1.body') }}
               </p>
             </li>
 
             <li class="step reveal">
               <div class="step-art step-art--swipe" aria-hidden="true">
                 <div class="mini-card mini-card--back">
-                  <div class="mini-meta"><span class="mini-chip">Ano Poli · 2.4 km</span></div>
-                  <p>I've got a drill, a free Saturday, and a soft spot for wonky bookshelves.</p>
+                  <div class="mini-meta"><span class="mini-chip">{{ t('mini.backPlace') }}</span></div>
+                  <p>{{ t('mini.backText') }}</p>
                 </div>
                 <div class="mini-card mini-card--front">
                   <div class="mini-meta">
-                    <span class="mini-chip">Koukaki · 1.2 km</span>
-                    <span class="mini-chip mini-chip--blue">English</span>
+                    <span class="mini-chip">{{ t('mini.frontPlace') }}</span>
+                    <span class="mini-chip mini-chip--blue">{{ t('mini.english') }}</span>
                   </div>
                   <p>
-                    New around here. Looking for a walking buddy who knows the good bakery — coffee's on
-                    me.
+                    {{ t('mini.frontText') }}
                   </p>
-                  <span class="mini-stamp">Interested</span>
-                  <div class="mini-card-foot"><span>Anonymous until chat</span><span>4 interested</span></div>
+                  <span class="mini-stamp">{{ t('note.stampInterested') }}</span>
+                  <div class="mini-card-foot"><span>{{ t('mini.anonymous') }}</span><span>{{ t('mini.frontInterested') }}</span></div>
                 </div>
               </div>
               <div class="step-heading">
                 <span class="step-num">02</span>
-                <h3>Swipe through your square.</h3>
+                <h3>{{ t('step2.title') }}</h3>
               </div>
               <p>
-                See what's nearby, or open it up to anywhere, filtered by distance and language. Interested
-                notes go to a shortlist. Skip the rest — no awkward “no” required.
+                {{ t('step2.body') }}
               </p>
             </li>
 
@@ -337,27 +335,26 @@
               <div class="step-art step-art--chat" aria-hidden="true">
                 <div class="mini-chat">
                   <div class="mini-chat-head">
-                    <span class="mini-chat-title">Chat</span>
-                    <span class="mini-chat-sub">Saturday plans</span>
+                    <span class="mini-chat-title">{{ t('mini.chatTitle') }}</span>
+                    <span class="mini-chat-sub">{{ t('mini.chatSub') }}</span>
                   </div>
                   <div class="mini-bubbles">
-                    <p class="bubble bubble--in">Saturday works! Meet by the fountain at 11?</p>
-                    <p class="bubble bubble--out">I'll be the one holding two coffees.</p>
-                    <p class="bubble bubble--in">Perfect. See you there.</p>
+                    <p class="bubble bubble--in">{{ t('mini.bubble1') }}</p>
+                    <p class="bubble bubble--out">{{ t('mini.bubble2') }}</p>
+                    <p class="bubble bubble--in">{{ t('mini.bubble3') }}</p>
                   </div>
                   <div class="mini-input">
-                    <span>Write a message…</span>
+                    <span>{{ t('mini.input') }}</span>
                     <span class="mini-send"><svg class="icon"><use href="#icon-arrow-up-right"></use></svg></span>
                   </div>
                 </div>
               </div>
               <div class="step-heading">
                 <span class="step-num">03</span>
-                <h3>Start something real.</h3>
+                <h3>{{ t('step3.title') }}</h3>
               </div>
               <p>
-                When a note catches your eye, start a chat. Notes stay anonymous until then, so you can say
-                hello on your own terms. Meet up, lend a hand, and see where it goes.
+                {{ t('step3.body') }}
               </p>
             </li>
           </ol>
@@ -369,15 +366,14 @@
         <div class="container">
           <div class="why-head reveal">
             <div>
-              <p class="eyebrow eyebrow--light">Why Plateia</p>
+              <p class="eyebrow eyebrow--light">{{ t('why.eyebrow') }}</p>
               <h2 class="section-title" id="why-title">
-                A square,<br />
-                <em>not a feed.</em>
+                {{ t('why.titleLine1') }}<br />
+                <em>{{ t('why.titleEm') }}</em>
               </h2>
             </div>
             <p class="why-lede">
-              Most apps are built to keep you scrolling. Plateia is built to help you step outside, lend a
-              hand, and come back with a story — and maybe a new friend.
+              {{ t('why.lede') }}
             </p>
           </div>
 
@@ -385,40 +381,36 @@
             <article class="principle reveal">
               <span class="principle-num">01</span>
               <div>
-                <h3>Small favors, real roots.</h3>
+                <h3>{{ t('principle1.title') }}</h3>
                 <p>
-                  No prices, no ratings, no checkout. The point isn't the task; it's the person on the
-                  other side of it — and the excuse to get to know them.
+                  {{ t('principle1.body') }}
                 </p>
               </div>
             </article>
             <article class="principle reveal" style="--delay: 1">
               <span class="principle-num">02</span>
               <div>
-                <h3>Nearby, or anywhere.</h3>
+                <h3>{{ t('principle2.title') }}</h3>
                 <p>
-                  Browse by distance to meet the people around the corner, or switch to remote notes and
-                  meet someone across the world who speaks your language.
+                  {{ t('principle2.body') }}
                 </p>
               </div>
             </article>
             <article class="principle reveal">
               <span class="principle-num">03</span>
               <div>
-                <h3>Words are enough.</h3>
+                <h3>{{ t('principle3.title') }}</h3>
                 <p>
-                  No photos to curate, no titles or categories, no follower counts. Just a note, an expiry
-                  date, and a chat when you're both ready.
+                  {{ t('principle3.body') }}
                 </p>
               </div>
             </article>
             <article class="principle reveal" style="--delay: 1">
               <span class="principle-num">04</span>
               <div>
-                <h3>Private until you choose.</h3>
+                <h3>{{ t('principle4.title') }}</h3>
                 <p>
-                  Your exact location stays on the server, and notes stay anonymous until a chat starts.
-                  You decide who you talk to, and when.
+                  {{ t('principle4.body') }}
                 </p>
               </div>
             </article>
@@ -426,7 +418,7 @@
 
           <p class="why-coda reveal">
             <svg class="icon" aria-hidden="true"><use href="#icon-spark"></use></svg>
-            <span>Less scrolling. <em>More showing up.</em></span>
+            <span>{{ t('why.coda_html') | safe }}</span>
           </p>
         </div>
       </section>
@@ -457,33 +449,32 @@
         </svg>
 
         <div class="cta-sticker cta-sticker--left" aria-hidden="true">
-          <span class="cta-sticker-label">looking for</span>
-          <span class="cta-sticker-text">a walking buddy</span>
+          <span class="cta-sticker-label">{{ t('cta.stickerLookingLabel') }}</span>
+          <span class="cta-sticker-text">{{ t('cta.stickerLookingText') }}</span>
         </div>
         <div class="cta-sticker cta-sticker--right" aria-hidden="true">
-          <span class="cta-sticker-label">offering</span>
-          <span class="cta-sticker-text">spare drill + a Saturday</span>
+          <span class="cta-sticker-label">{{ t('cta.stickerOfferingLabel') }}</span>
+          <span class="cta-sticker-text">{{ t('cta.stickerOfferingText') }}</span>
         </div>
 
         <div class="container">
-          <p class="eyebrow eyebrow--dark reveal">Your turn</p>
-          <h2 class="cta-title reveal" id="cta-title" style="--delay: 1">See you in the <em>square.</em></h2>
+          <p class="eyebrow eyebrow--dark reveal">{{ t('cta.eyebrow') }}</p>
+          <h2 class="cta-title reveal" id="cta-title" style="--delay: 1">{{ t('cta.title_html') | safe }}</h2>
           <p class="cta-lede reveal" style="--delay: 2">
-            Post a note. Offer a hand. Make a new friend — and enjoy something you'd have missed if you'd
-            stayed home.
+            {{ t('cta.lede') }}
           </p>
           <div class="reveal" style="--delay: 3">
             <a
               class="btn btn--dark btn--xl"
               href="https://app.getplateia.com"
             >
-              Open Plateia
+              {{ t('openApp') }}
               <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
             </a>
             <p class="cta-small">
-              <span>Local or remote</span>
-              <span>Text-only on purpose</span>
-              <span>Installable as an app</span>
+              <span>{{ t('cta.smallLocal') }}</span>
+              <span>{{ t('cta.smallText') }}</span>
+              <span>{{ t('cta.smallInstall') }}</span>
             </p>
           </div>
         </div>
@@ -495,7 +486,7 @@
       <div class="container">
         <div class="footer-grid">
           <div class="footer-brand reveal">
-            <a class="brand brand--footer" href="#top" aria-label="Plateia — back to top">
+            <a class="brand brand--footer" href="#top" aria-label="{{ t('footer.brandAria') }}">
               <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
                 <rect width="64" height="64" rx="16" fill="#0f766e" />
                 <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
@@ -504,18 +495,14 @@
               <span class="brand-name">Plateia</span>
             </a>
             <p class="footer-goal">
-              Make new friends.
-              <em>Enjoy meaningful experiences.</em>
+              {{ t('footer.goal_html') | safe }}
             </p>
           </div>
 
           <div class="footer-honest reveal" style="--delay: 1">
-            <p class="eyebrow eyebrow--light">The honest part</p>
+            <p class="eyebrow eyebrow--light">{{ t('footer.honestEyebrow') }}</p>
             <p class="honest-copy">
-              Plateia is designed, built, and cared for by <strong>one person</strong>. It is intended to
-              be <strong>self-funded</strong> and <strong>open source</strong>. If money or time ever
-              becomes urgent, I will ask for help from the app itself — as a note on the board, like
-              anyone else.
+              {{ t('footer.honest_html') | safe }}
             </p>
             <a
               class="honest-link"
@@ -523,15 +510,15 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              View source on GitHub
+              {{ t('footer.github') }}
               <svg class="icon" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
             </a>
           </div>
         </div>
 
         <div class="footer-bottom">
-          <p>© 2026 Plateia — the neighborhood square</p>
-          <p>πλατεία · made by one person</p>
+          <p>{{ t('footer.copyright') }}</p>
+          <p>{{ t('footer.madeBy') }}</p>
         </div>
       </div>
     </footer>

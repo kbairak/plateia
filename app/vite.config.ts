@@ -3,9 +3,11 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+import { i18nCatalogsPlugin } from './src/i18n/plugin';
 
 export default defineConfig({
   plugins: [
+    i18nCatalogsPlugin(fileURLToPath(new URL('.', import.meta.url))),
     react(),
     tailwindcss(),
     VitePWA({

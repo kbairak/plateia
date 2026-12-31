@@ -1,0 +1,14 @@
+[main]
+host = https://app.transifex.com
+
+[o:getplateia:p:plateia-app:r:app]
+source_file = app/src/i18n/locales/en.json
+file_filter = app/src/i18n/locales/<lang>.json
+type = KEYVALUEJSON
+resource_name = app
+
+[o:getplateia:p:plateia-landing-page:r:landing]
+source_file = landing_page/i18n/en.json
+file_filter = landing_page/i18n/<lang>.json
+type = KEYVALUEJSON
+resource_name = landing

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, Sheet } from './ui';
 import {
   INSTALL_PROMPT_DISMISSED_KEY,
@@ -17,6 +18,7 @@ import { isInstalledPwa } from '../lib/pwa/installState';
  * later without migrating the stored value.
  */
 export function InstallPrompt() {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [platform, setPlatform] = useState<InstallPromptPlatform>('android');
 
@@ -61,21 +63,19 @@ export function InstallPrompt() {
     setOpen(false);
   }
 
-  const steps = getInstallInstructions(platform);
+  const steps = getInstallInstructions(platform, t);
 
   return (
     <Sheet open={open} onClose={dismiss}>
-      <h3 className="mb-1 text-base font-bold">Install Plateia</h3>
-      <p className="mb-3 text-sm text-slate-500">
-        Add Plateia to your home screen for quicker access and message notifications.
-      </p>
+      <h3 className="mb-1 text-base font-bold">{t('install.title')}</h3>
+      <p className="mb-3 text-sm text-slate-500">{t('install.body')}</p>
       <ol className="mb-4 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-slate-700">
         {steps.map((step) => (
           <li key={step}>{step}</li>
         ))}
       </ol>
       <Button className="w-full" onClick={dismiss}>
-        Got it
+        {t('install.gotIt')}
       </Button>
     </Sheet>
   );

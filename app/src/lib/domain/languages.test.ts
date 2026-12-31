@@ -31,14 +31,16 @@ describe('localesToLanguageCodes', () => {
   });
 });
 
+const t = (key: string) => (key === 'languages.any' ? 'Any language' : key);
+
 describe('languageSummary', () => {
   it('describes any/none', () => {
-    expect(languageSummary(null)).toBe('Any language');
-    expect(languageSummary([])).toBe('Any language');
+    expect(languageSummary(null, t)).toBe('Any language');
+    expect(languageSummary([], t)).toBe('Any language');
   });
   it('summarises a couple and collapses the rest', () => {
-    expect(languageSummary(['el'])).toBe(labelForLanguage('el'));
-    expect(languageSummary(['el', 'en', 'de'])).toContain('+1');
+    expect(languageSummary(['el'], t)).toBe(labelForLanguage('el'));
+    expect(languageSummary(['el', 'en', 'de'], t)).toContain('+1');
   });
 });
 

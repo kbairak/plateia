@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion';
 import type { PostCard } from '../../lib/types';
 import type { SwipeDirection } from '../../lib/types';
@@ -21,6 +22,7 @@ export function SwipeCard({
   disabled?: boolean;
   stacked?: boolean;
 }) {
+  const { t } = useTranslation();
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-250, 250], [-12, 12]);
   const yesOpacity = useTransform(x, [20, 110], [0, 1]);
@@ -57,13 +59,13 @@ export function SwipeCard({
         style={{ opacity: yesOpacity }}
         className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rotate-[-8deg] whitespace-nowrap rounded-2xl border-4 border-teal-700 px-6 py-3 text-4xl font-extrabold tracking-widest text-teal-700"
       >
-        INTERESTED
+        {t('swipe.interested')}
       </motion.span>
       <motion.span
         style={{ opacity: noOpacity }}
         className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rotate-[8deg] whitespace-nowrap rounded-2xl border-4 border-red-700 px-6 py-3 text-4xl font-extrabold tracking-widest text-red-700"
       >
-        SKIP
+        {t('swipe.skip')}
       </motion.span>
 
       <PostMeta post={post} />
@@ -71,8 +73,8 @@ export function SwipeCard({
         {post.post_text}
       </p>
       <div className="mt-auto flex items-center justify-between pt-4 text-[13px] text-slate-500">
-        <span className="text-slate-400">Anonymous until you chat</span>
-        <span>{post.interested_count} interested</span>
+        <span className="text-slate-400">{t('swipe.anonymous')}</span>
+        <span>{t('swipe.interestCount', { count: post.interested_count })}</span>
       </div>
     </motion.div>
   );

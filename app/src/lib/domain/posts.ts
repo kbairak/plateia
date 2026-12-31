@@ -1,22 +1,22 @@
 export const POST_TEXT_MAX = 500;
 
 export interface TtlOption {
-  label: string;
+  labelKey: string;
   seconds: number;
 }
 
 export const TTL_OPTIONS: TtlOption[] = [
-  { label: "5m", seconds: 300 },
-  { label: "30m", seconds: 1800 },
-  { label: "1h", seconds: 3600 },
-  { label: "3h", seconds: 10800 },
-  { label: "6h", seconds: 21600 },
-  { label: "12h", seconds: 43200 },
-  { label: "1d", seconds: 86400 },
-  { label: "3d", seconds: 259200 },
-  { label: "7d", seconds: 604800 },
-  { label: "14d", seconds: 1209600 },
-  { label: "30d", seconds: 2592000 },
+  { labelKey: 'ttl.5m', seconds: 300 },
+  { labelKey: 'ttl.30m', seconds: 1800 },
+  { labelKey: 'ttl.1h', seconds: 3600 },
+  { labelKey: 'ttl.3h', seconds: 10800 },
+  { labelKey: 'ttl.6h', seconds: 21600 },
+  { labelKey: 'ttl.12h', seconds: 43200 },
+  { labelKey: 'ttl.1d', seconds: 86400 },
+  { labelKey: 'ttl.3d', seconds: 259200 },
+  { labelKey: 'ttl.7d', seconds: 604800 },
+  { labelKey: 'ttl.14d', seconds: 1209600 },
+  { labelKey: 'ttl.30d', seconds: 2592000 },
 ];
 
 export const MAX_TTL_SECONDS = 2592000;
@@ -39,11 +39,11 @@ const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ["minute", 60000],
 ];
 
-export function relativeTime(iso: string, nowMs: number = Date.now()): string {
+export function relativeTime(iso: string, nowMs: number = Date.now(), locale = 'en'): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "";
   const diff = then - nowMs;
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const abs = Math.abs(diff);
   for (const [unit, ms] of UNITS) {
     if (abs >= ms) return rtf.format(Math.round(diff / ms), unit);
@@ -52,9 +52,14 @@ export function relativeTime(iso: string, nowMs: number = Date.now()): string {
 }
 
 /** Human label for how long until a post expires. */
-export function expiryLabel(iso: string, nowMs: number = Date.now()): string {
+export function expiryLabel(
+  iso: string,
+  nowMs: number,
+  locale: string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
   const ms = new Date(iso).getTime() - nowMs;
   if (Number.isNaN(ms)) return "";
-  if (ms <= 0) return "expired";
-  return relativeTime(iso, nowMs).replace(/^in /, "expires in ");
+  if (ms <= 0) return t('postStatus.expiredLabel');
+  return t('postStatus.expires', { time: relativeTime(iso, nowMs, locale) });
 }

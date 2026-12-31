@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { ShortlistCard } from '../lib/types';
@@ -6,6 +7,7 @@ import { PostMeta } from '../components/deck/PostMeta';
 import { Banner, Button, EmptyState, LoadMore, Splash } from '../components/ui';
 
 export default function Interested() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [rows, setRows] = useState<ShortlistCard[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -22,13 +24,13 @@ export default function Interested() {
       setNextCursor(page.nextCursor);
       setError(null);
     } catch {
-      setError('Could not load your shortlist.');
+      setError(t('interested.errorLoad'));
       setRows([]);
       setNextCursor(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;
@@ -41,11 +43,11 @@ export default function Interested() {
       });
       setNextCursor(page.nextCursor);
     } catch {
-      setError('Could not load more posts.');
+      setError(t('interested.errorMore'));
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor]);
+  }, [nextCursor, t]);
 
   useEffect(() => {
     void load();
@@ -57,7 +59,7 @@ export default function Interested() {
       await api.discardInterested(postId);
       setRows((prev) => prev.filter((p) => p.post_id !== postId));
     } catch {
-      setError('Could not discard that post.');
+      setError(t('interested.errorDiscard'));
     } finally {
       setBusyId(null);
     }
@@ -74,27 +76,27 @@ export default function Interested() {
       const threadId = await api.startChat(post.post_id);
       navigate(`/chats/${threadId}`);
     } catch {
-      setError('That post is no longer available.');
+      setError(t('interested.errorUnavailable'));
     } finally {
       setBusyId(null);
     }
   }
 
-  if (loading) return <Splash label="Loading your shortlist…" />;
+  if (loading) return <Splash label={t('interested.loading')} />;
 
   return (
     <div className="p-4">
       <h2 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">
-        Interested · {rows.length}{nextCursor ? '+' : ''}
+        {t('interested.heading', { count: rows.length, more: nextCursor ? '+' : '' })}
       </h2>
-      <p className="mb-4 text-sm text-slate-500">Your shortlist. Discard freely; start a chat only when ready.</p>
+      <p className="mb-4 text-sm text-slate-500">{t('interested.subtitle')}</p>
 
       {error && <div className="mb-3"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
 
       {rows.length === 0 ? (
         <EmptyState
-          title="Nothing shortlisted yet."
-          hint="Right-swipe (or tap ♥) posts you like in the Deck."
+          title={t('interested.emptyTitle')}
+          hint={t('interested.emptyHint')}
         />
       ) : (
         <>
@@ -104,11 +106,11 @@ export default function Interested() {
                 <p className="mb-3 break-words text-[16px] font-semibold leading-snug">{post.post_text}</p>
                 <div className="mb-3 flex items-center justify-between">
                   <PostMeta post={post} />
-                  <span className="text-[12px] text-slate-400">Anonymous</span>
+                  <span className="text-[12px] text-slate-400">{t('postList.anonymous')}</span>
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" disabled={busyId === post.post_id} onClick={() => void openChat(post)}>
-                    {post.thread_id ? 'Go to chat' : 'Start chat'}
+                    {post.thread_id ? t('interested.goToChat') : t('interested.startChat')}
                   </Button>
                   <Button
                     size="sm"
@@ -116,7 +118,7 @@ export default function Interested() {
                     disabled={busyId === post.post_id}
                     onClick={() => void discard(post.post_id)}
                   >
-                    Discard
+                    {t('interested.discard')}
                   </Button>
                 </div>
               </li>

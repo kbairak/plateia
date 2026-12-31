@@ -75,6 +75,7 @@ export const api = {
     if (!row) return null;
     return { ...row, languages: row.languages ?? [] };
   },
+  setMyLocale: (locale: string) => rpc<void>('set_my_locale', { p_locale: locale }),
   upsertProfile: (input: {
     handle: string;
     languages: string[];

@@ -63,11 +63,14 @@ export function shouldShowInstallPrompt({
   return mobile && !installed && dismissedAt === null;
 }
 
-export function getInstallInstructions(platform: InstallPromptPlatform): string[] {
+export function getInstallInstructions(
+  platform: InstallPromptPlatform,
+  t: (key: string) => string,
+): string[] {
   if (platform === 'ios') {
-    return ['Tap the Share button.', 'Choose Add to Home Screen.', 'Tap Add.'];
+    return [t('install.ios.step1'), t('install.ios.step2'), t('install.ios.step3')];
   }
-  return ['Open your browser menu.', 'Choose Install app or Add to Home screen.', 'Confirm the install.'];
+  return [t('install.android.step1'), t('install.android.step2'), t('install.android.step3')];
 }
 
 export function detectPlatform({ userAgent, maxTouchPoints = 0 }: DeviceLike): InstallPromptPlatform {

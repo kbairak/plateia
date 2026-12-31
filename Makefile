@@ -11,7 +11,9 @@ NPM := npm --prefix $(APP)
 
 .DEFAULT_GOAL := help
 .PHONY: help install up dev build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
-        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve
+        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve \
+        translations-push translations-pull translations-pull-reviewed translations-validate \
+        landing-build landing-preview
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -65,7 +67,25 @@ unit: test ## Alias for `test`
 e2e: ## End-to-end tests (Playwright; needs the local stack)
 	$(NPM) run test:e2e
 
-check: lint lint-sql typecheck test ## Lint + SQL format check + typecheck + unit tests
+translations-validate: ## Validate enabled translation catalogs
+	$(NPM) run i18n:validate
+
+check: lint lint-sql typecheck translations-validate test ## Lint + SQL format check + typecheck + i18n + unit tests
+
+translations-push: ## Validate and push English source catalogs to Transifex (needs TX_TOKEN)
+	$(NPM) run translations:push
+
+translations-pull: ## Pull all translations from Transifex and validate (needs TX_TOKEN)
+	$(NPM) run translations:pull
+
+translations-pull-reviewed: ## Pull reviewed/proofread translations and validate (needs TX_TOKEN)
+	$(NPM) run translations:pull:reviewed
+
+landing-build: ## Compile static landing pages into landing_page/dist
+	$(NPM) run landing:build
+
+landing-preview: ## Serve compiled landing pages locally
+	$(NPM) run landing:preview
 
 db-start: ## Start the local Supabase stack
 	$(NPM) run db:start

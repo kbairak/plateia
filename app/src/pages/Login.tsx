@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase/client';
 import {
@@ -22,6 +23,7 @@ import { Banner, Button, TextField } from '../components/ui';
  * asked for them. Re-introduce them here then. See DESIGN.md → "Deferred".
  */
 export default function Login() {
+  const { t } = useTranslation();
   const { session, loading } = useAuth();
   const [initialPending] = useState(() => readPendingLogin(window.localStorage));
   const [email, setEmail] = useState(initialPending?.email ?? '');
@@ -37,14 +39,14 @@ export default function Login() {
     setError(null);
     const trimmedEmail = email.trim();
     if (!trimmedEmail.includes('@')) {
-      setError('Enter a valid email address.');
+      setError(t('login.errorInvalidEmail'));
       return;
     }
     setBusy(true);
     const { error: err } = await supabase.auth.signInWithOtp({ email: trimmedEmail });
     setBusy(false);
     if (err) {
-      setError('Could not send the code. Check the address and try again.');
+      setError(t('login.errorSendCode'));
     } else {
       savePendingLogin(window.localStorage, trimmedEmail);
       setEmail(trimmedEmail);
@@ -57,7 +59,7 @@ export default function Login() {
     setError(null);
     const token = code.replace(/\D/g, '');
     if (token.length < 6) {
-      setError('Enter the 6-digit code from the email.');
+      setError(t('login.errorCodeFormat'));
       return;
     }
     setBusy(true);
@@ -66,7 +68,7 @@ export default function Login() {
     // On success onAuthStateChange flips the session and the guard above routes
     // to the deck, so there is nothing to do here.
     if (err) {
-      setError('That code is wrong or has expired. Request a new one and try again.');
+      setError(t('login.errorCodeInvalid'));
     } else {
       clearPendingLogin(window.localStorage);
     }
@@ -75,24 +77,24 @@ export default function Login() {
   return (
     <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center gap-4 bg-gradient-to-b from-teal-50 to-slate-50 px-7 text-center">
       <h1 className="text-[40px] font-extrabold tracking-tight">Plateia</h1>
-      <p className="text-[17px] text-slate-500">the neighborhood square</p>
+      <p className="text-[17px] text-slate-500">{t('login.tagline')}</p>
       <p className="max-w-[280px] text-[15px] text-slate-500">
-        Post a small help request or offer. Swipe through what's around you. Talk when you're ready.
+        {t('login.intro')}
       </p>
 
       {step === 'code' ? (
         <div className="mt-2 flex w-full max-w-[320px] flex-col gap-3">
-          <Banner kind="info">We emailed a code to {email}. Enter it below.</Banner>
+          <Banner kind="info">{t('login.codeSent', { email })}</Banner>
           <TextField
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
-            placeholder="6-digit code"
+            placeholder={t('login.codePlaceholder')}
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
           <Button onClick={() => void verify()} disabled={busy}>
-            {busy ? 'Checking…' : 'Sign in'}
+            {busy ? t('login.checking') : t('login.signIn')}
           </Button>
           <button
             type="button"
@@ -104,7 +106,7 @@ export default function Login() {
               setError(null);
             }}
           >
-            Use a different email
+            {t('login.differentEmail')}
           </button>
         </div>
       ) : (
@@ -116,18 +118,18 @@ export default function Login() {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            placeholder="you@example.com"
+            placeholder={t('login.emailPlaceholder')}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
           <Button onClick={() => void sendCode()} disabled={busy}>
-            {busy ? 'Sending…' : 'Email me a code'}
+            {busy ? t('login.sending') : t('login.sendCode')}
           </Button>
         </div>
       )}
 
       {error && <div className="w-full max-w-[320px]"><Banner kind="error">{error}</Banner></div>}
-      <p className="text-xs text-slate-400">An account is required — no anonymous browsing.</p>
+      <p className="text-xs text-slate-400">{t('login.accountRequired')}</p>
     </div>
   );
 }

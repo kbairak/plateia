@@ -1,11 +1,14 @@
 import { useEffect, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
-export function Splash({ label = 'Loading…' }: { label?: string }) {
+export function Splash({ label }: { label?: string }) {
+  const { t } = useTranslation();
+  const text = label ?? t('common.loading');
   return (
     <div className="flex h-full min-h-[60vh] items-center justify-center text-slate-500">
       <div className="flex flex-col items-center gap-3">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-teal-700" />
-        <span className="text-sm">{label}</span>
+        <span className="text-sm">{text}</span>
       </div>
     </div>
   );
@@ -204,16 +207,18 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
 }
 
 export function RelativeTime({ iso }: { iso: string }) {
-  return <time dateTime={iso}>{new Date(iso).toLocaleString()}</time>;
+  const { i18n } = useTranslation();
+  return <time dateTime={iso}>{new Date(iso).toLocaleString(i18n.language)}</time>;
 }
 
 /** "Load more" control for keyset-paginated lists. Renders nothing when done. */
 export function LoadMore({ hasMore, loading, onClick }: { hasMore: boolean; loading: boolean; onClick: () => void }) {
+  const { t } = useTranslation();
   if (!hasMore) return null;
   return (
     <div className="p-4">
       <Button variant="ghost" className="w-full" disabled={loading} onClick={onClick}>
-        {loading ? 'Loading…' : 'Load more'}
+        {loading ? t('common.loading') : t('common.loadMore')}
       </Button>
     </div>
   );

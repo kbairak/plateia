@@ -47,9 +47,18 @@ describe('install prompt detection', () => {
   });
 
   it('returns platform-specific menu instructions', () => {
+    const t = (key: string) =>
+      ({
+        'install.ios.step1': 'Tap the Share button.',
+        'install.ios.step2': 'Choose Add to Home Screen.',
+        'install.ios.step3': 'Tap Add.',
+        'install.android.step1': 'Open your browser menu.',
+        'install.android.step2': 'Choose Install app or Add to Home screen.',
+        'install.android.step3': 'Confirm the install.',
+      })[key] ?? key;
     expect(detectPlatform({ userAgent: 'iPhone' })).toBe('ios');
     expect(detectPlatform({ userAgent: 'Android' })).toBe('android');
-    expect(getInstallInstructions('ios').join(' ')).toContain('Add to Home Screen');
-    expect(getInstallInstructions('android').join(' ')).toContain('browser menu');
+    expect(getInstallInstructions('ios', t).join(' ')).toContain('Add to Home Screen');
+    expect(getInstallInstructions('android', t).join(' ')).toContain('browser menu');
   });
 });

@@ -30,8 +30,13 @@ export function localesToLanguageCodes(locales: readonly string[]): string[] {
   return [...codes];
 }
 
-export function languageSummary(codes: string[] | null | undefined): string {
-  if (!codes || codes.length === 0) return 'Any language';
+type Translate = (key: string) => string;
+
+export function languageSummary(
+  codes: string[] | null | undefined,
+  t: Translate,
+): string {
+  if (!codes || codes.length === 0) return t('languages.any');
   if (codes.length <= 2) return codes.map(labelForLanguage).join(', ');
   return `${codes.slice(0, 2).map(labelForLanguage).join(', ')} +${codes.length - 2}`;
 }

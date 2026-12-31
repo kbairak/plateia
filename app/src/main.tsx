@@ -3,15 +3,20 @@ import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
 import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider } from './app/AuthProvider';
+import { LocaleProvider } from './app/LocaleProvider';
 import { router } from './app/router';
+import { initAppI18n } from './i18n/bootstrap';
 import './index.css';
 
 registerSW({ immediate: true });
+initAppI18n();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
-      <RouterProvider router={router} />
+      <LocaleProvider>
+        <RouterProvider router={router} />
+      </LocaleProvider>
     </AuthProvider>
   </StrictMode>,
 );

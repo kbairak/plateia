@@ -2,6 +2,13 @@
   'use strict';
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const pageI18nEl = document.getElementById('page-i18n');
+  let pageI18n = {};
+  try {
+    pageI18n = pageI18nEl ? JSON.parse(pageI18nEl.textContent || '{}') : {};
+  } catch {
+    pageI18n = {};
+  }
 
   /* ------------------------------------------------------------------------
      Sticky header shadow
@@ -71,7 +78,7 @@
       }
     });
 
-    if (countEl) countEl.textContent = `${current + 1} of ${total}`;
+    if (countEl) countEl.textContent = pageI18n.countLabels?.[current] ?? `${current + 1} / ${total}`;
 
     const isRemote = cards[current].dataset.remote === 'true';
     tabs.forEach((tab) => {
@@ -99,7 +106,7 @@
     card.style.removeProperty('transform');
     card.classList.add(leaveClass);
 
-    showFeedback(direction === 'yes' ? 'Saved to Interested' : 'Skipped — no hard feelings');
+    showFeedback(direction === 'yes' ? pageI18n.saved : pageI18n.skipped);
 
     const wait = reduceMotion.matches ? 40 : 340;
     window.setTimeout(() => {

@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildLanding } from './build-landing.mjs';
+import { loadCatalog } from './lib/catalogs.mjs';
+
+const tempDirs = [];
+function tempDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plateia-landing-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('landing build', () => {
+  it('produces static English root and Greek /el/ pages with SEO metadata and switcher', async () => {
+    const outDir = tempDir();
+    await buildLanding({ outDir, enabledLocales: ['en', 'el'], logger: { log() {}, warn() {} } });
+
+    const en = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+    const el = fs.readFileSync(path.join(outDir, 'el/index.html'), 'utf8');
+
+    expect(en).toContain('<html lang="en">');
+    expect(el).toContain('<html lang="el">');
+    expect(en).toContain('Make new friends');
+    expect(el).toContain('Κάντε νέες φιλίες');
+    expect(en).toContain('rel="canonical" href="https://getplateia.com/"');
+    expect(el).toContain('rel="canonical" href="https://getplateia.com/el/"');
+    expect(el).toContain('hreflang="en" href="https://getplateia.com/"');
+    expect(el).toContain('hreflang="el" href="https://getplateia.com/el/"');
+    expect(el).toContain('hreflang="x-default" href="https://getplateia.com/"');
+    expect(el).toContain('href="/"');
+    expect(el).toContain('href="/el/"');
+    expect(el).toContain('lang="el"');
+    expect(el).toContain('Αποθηκεύτηκε στα Ενδιαφέροντα');
+    expect(el).toContain('1 από 3');
+    expect(fs.readFileSync(path.join(outDir, 'script.js'), 'utf8')).not.toContain(
+      'Saved to Interested',
+    );
+    expect(fs.existsSync(path.join(outDir, 'styles.css'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'favicon.svg'))).toBe(true);
+    expect(el).not.toMatch(/https?:\/\/(?:rest\.)?api\.transifex\.com/);
+  });
+
+  it('keeps autoescaping for normal strings and allows trusted _html only', async () => {
+    const outDir = tempDir();
+    const en = loadCatalog('landing', 'en');
+    const el = loadCatalog('landing', 'el');
+    await buildLanding({
+      outDir,
+      enabledLocales: ['en', 'el'],
+      catalogs: {
+        en: { ...en, 'meta.description': 'A & B' },
+        el,
+      },
+      logger: { log() {}, warn() {} },
+    });
+    const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+    expect(html).toContain('content="A &amp; B"');
+    expect(html).toContain('<em>square</em>');
+  });
+
+  it('omits /el and Greek from the switcher when Greek is disabled', async () => {
+    const outDir = tempDir();
+    await buildLanding({ outDir, enabledLocales: ['en'], logger: { log() {}, warn() {} } });
+    const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+    expect(fs.existsSync(path.join(outDir, 'el/index.html'))).toBe(false);
+    expect(html).not.toContain('hreflang="el"');
+    expect(html).not.toContain('lang="el"');
+    expect(html).toContain('href="/"');
+  });
+
+  it('rejects malformed ICU or raw HTML in normal keys', async () => {
+    const outDir = tempDir();
+    const en = loadCatalog('landing', 'en');
+    await expect(
+      buildLanding({
+        outDir,
+        enabledLocales: ['en'],
+        catalogs: { en: { ...en, 'hero.lede_html': '{count, plural,' } },
+        logger: { log() {}, warn() {} },
+      }),
+    ).rejects.toThrow(/invalid ICU/);
+    await expect(
+      buildLanding({
+        outDir,
+        enabledLocales: ['en'],
+        catalogs: { en: { ...en, 'meta.title': '<b>x</b>' } },
+        logger: { log() {}, warn() {} },
+      }),
+    ).rejects.toThrow(/raw HTML/);
+  });
+});

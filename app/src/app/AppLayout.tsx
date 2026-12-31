@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase/client';
@@ -9,15 +10,16 @@ import { InstallPrompt } from '../components/InstallPrompt';
 
 type Badge = 'interested' | 'chats';
 
-const ITEMS: { to: string; label: string; badge?: Badge }[] = [
-  { to: '/deck', label: 'Deck' },
-  { to: '/interested', label: 'Interested', badge: 'interested' },
-  { to: '/chats', label: 'Chats', badge: 'chats' },
-  { to: '/posts/mine', label: 'My posts' },
-  { to: '/settings', label: 'Settings' },
+const ITEMS: { to: string; labelKey: string; badge?: Badge }[] = [
+  { to: '/deck', labelKey: 'nav.deck' },
+  { to: '/interested', labelKey: 'nav.interested', badge: 'interested' },
+  { to: '/chats', labelKey: 'nav.chats', badge: 'chats' },
+  { to: '/posts/mine', labelKey: 'nav.myPosts' },
+  { to: '/settings', labelKey: 'nav.settings' },
 ];
 
 export function AppLayout() {
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -130,7 +132,7 @@ export function AppLayout() {
       <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3">
         <div>
           <div className="text-[15px] font-extrabold leading-none">Plateia</div>
-          <div className="text-[11px] text-slate-500">the neighborhood square</div>
+          <div className="text-[11px] text-slate-500">{t('app.tagline')}</div>
         </div>
         <div className="flex-1" />
         {profile && <span className="text-[12px] text-slate-500">@{profile.handle}</span>}
@@ -147,7 +149,7 @@ export function AppLayout() {
         {showFab && (
           <button
             type="button"
-            aria-label="New post"
+            aria-label={t('nav.newPostAria')}
             onClick={() => navigate('/post')}
             className="absolute bottom-full right-4 z-10 mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-teal-700 text-3xl font-light leading-none text-white shadow-lg transition active:scale-95"
           >
@@ -169,7 +171,7 @@ export function AppLayout() {
               }
             >
               <span className="h-5 w-5 rounded-md bg-current opacity-20" />
-              {item.label}
+              {t(item.labelKey)}
               {badgeCount(item.badge) > 0 && (
                 <span className="absolute right-[22%] top-1 min-w-[18px] rounded-full bg-teal-700 px-1 text-center text-[11px] font-extrabold leading-[18px] text-white">
                   {badgeCount(item.badge)}

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { motion, useReducedMotion } from 'framer-motion';
 
 /**
@@ -8,6 +9,7 @@ import { motion, useReducedMotion } from 'framer-motion';
  * dims the card. Rendered inside the card container, so it stays card-only.
  */
 export function SwipeHelpOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
 
   // Escape still dismisses early for keyboard users.
@@ -34,7 +36,7 @@ export function SwipeHelpOverlay({ open, onClose }: { open: boolean; onClose: ()
       className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
       role="status"
       aria-live="polite"
-      aria-label="Swipe left to skip, right to shortlist"
+      aria-label={t('swipe.helpAria')}
     >
       <div className="flex flex-col items-center">
         {/* Straight double arrow, pointing left and right */}
@@ -64,7 +66,7 @@ export function SwipeHelpOverlay({ open, onClose }: { open: boolean; onClose: ()
           onAnimationComplete={onClose}
           className="select-none text-[92px] leading-none opacity-50 grayscale"
           role="img"
-          aria-label="pointing hand"
+          aria-label={t('swipe.pointingHand')}
         >
           👆
         </motion.div>

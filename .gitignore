@@ -36,3 +36,9 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Local direnv / secrets
+.envrc
+
+# Local CLI binaries
+/tx

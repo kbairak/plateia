@@ -29,6 +29,7 @@ export interface Profile {
   handle: string;
   area_label: string | null;
   languages: string[];
+  locale: string | null;
   verified: boolean;
   has_location: boolean;
 }

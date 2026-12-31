@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { useAuth } from '../app/AuthProvider';
+import { useLocale } from '../app/LocaleProvider';
 import { LanguagePicker } from '../components/LanguagePicker';
+import { UiLanguageSwitcher } from '../components/UiLanguageSwitcher';
 import { LocationField, type LocationValue } from '../components/LocationField';
 import {
   currentPushAvailability,
@@ -21,14 +24,10 @@ type NotificationState =
   | { status: 'denied' }
   | { status: 'ready'; checked: boolean };
 
-function unavailableMessage(reason: Exclude<PushAvailability, 'available'>): string {
-  if (reason === 'not_installed') return 'Install Plateia to turn on notifications.';
-  if (reason === 'misconfigured') return "Notifications aren't available right now.";
-  return "Notifications aren't supported on this browser.";
-}
-
 export default function Settings() {
+  const { t } = useTranslation();
   const { profile, refreshProfile, signOut } = useAuth();
+  const { locale, changeLocale } = useLocale();
   const navigate = useNavigate();
 
   const [handle, setHandle] = useState(profile?.handle ?? '');
@@ -45,15 +44,18 @@ export default function Settings() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const profileIdRef = useRef<string | null>(null);
+  const [localeError, setLocaleError] = useState(false);
+  const [localeBusy, setLocaleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (profile) {
-      setHandle(profile.handle);
-      setPlace({ areaLabel: profile.area_label ?? '', longitude: null, latitude: null });
-      setLanguages(profile.languages.length ? profile.languages : null);
-    }
+    if (!profile || profileIdRef.current === profile.id) return;
+    profileIdRef.current = profile.id;
+    setHandle(profile.handle);
+    setPlace({ areaLabel: profile.area_label ?? '', longitude: null, latitude: null });
+    setLanguages(profile.languages.length ? profile.languages : null);
   }, [profile]);
 
   useEffect(() => {
@@ -96,13 +98,13 @@ export default function Settings() {
         setNotification({ status: 'unavailable', reason: result.reason });
       } else {
         setNotification({ status: 'ready', checked: false });
-        setNotificationError('Could not turn on notifications. Try again.');
+        setNotificationError(t('settings.notificationsEnableError'));
       }
     } else {
       const remoteOk = await disableNotifications();
       setNotification({ status: 'ready', checked: false });
       if (!remoteOk) {
-        setNotificationError('Turned off on this device, but could not update the server.');
+        setNotificationError(t('settings.notificationsServerError'));
       }
     }
     setNotificationBusy(false);
@@ -114,6 +116,25 @@ export default function Settings() {
   const labelChanged = place.areaLabel.trim() !== (profile?.area_label ?? '');
   const pinKept = Boolean(profile?.has_location) && place.longitude === null && labelChanged;
 
+  async function saveLocale(next: string) {
+    setLocaleBusy(true);
+    setLocaleError(false);
+    try {
+      await api.setMyLocale(next);
+      await refreshProfile();
+    } catch {
+      setLocaleError(true);
+    } finally {
+      setLocaleBusy(false);
+    }
+  }
+
+  function chooseLocale(next: string) {
+    if (next === locale || localeBusy) return;
+    changeLocale(next);
+    void saveLocale(next);
+  }
+
   async function deleteAccount() {
     setDeleteBusy(true);
     setDeleteError(null);
@@ -122,7 +143,7 @@ export default function Settings() {
       setDeleteOpen(false);
       await signOut();
     } catch {
-      setDeleteError('Could not delete your account. Try again.');
+      setDeleteError(t('settings.deleteError'));
     } finally {
       setDeleteBusy(false);
     }
@@ -138,7 +159,7 @@ export default function Settings() {
     setError(null);
     setSaved(false);
     if (!languages || languages.length === 0) {
-      setError('Choose at least one language.');
+      setError(t('settings.errorLanguages'));
       return;
     }
     try {
@@ -152,47 +173,80 @@ export default function Settings() {
       await refreshProfile();
       setSaved(true);
     } catch {
-      setError('Could not save. Try again.');
+      setError(t('settings.errorSave'));
     }
   }
 
   return (
     <div className="space-y-4 p-4">
-      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Settings</h2>
+      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        {t('settings.title')}
+      </h2>
 
-      <TextField label="Display name" value={handle} onChange={(e) => setHandle(e.target.value)} />
+      <TextField
+        label={t('settings.displayName')}
+        value={handle}
+        onChange={(e) => setHandle(e.target.value)}
+      />
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Your area</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
+          {t('settings.area')}
+        </span>
         <LocationField value={place} onChange={setPlace} />
-        {pinKept && (
-          <p className="mt-1 text-xs text-amber-600">
-            Your pinned location stays where it is — search and pick a suggestion to move it.
-          </p>
-        )}
+        {pinKept && <p className="mt-1 text-xs text-amber-600">{t('settings.areaKept')}</p>}
       </div>
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Languages you read</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
+          {t('settings.contentLanguages')}
+        </span>
         <LanguagePicker value={languages} onChange={setLanguages} />
       </div>
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Content</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
+          {t('settings.uiLanguage')}
+        </span>
+        <UiLanguageSwitcher value={locale} onChange={chooseLocale} disabled={localeBusy} />
+        <p className="mt-1.5 text-xs text-slate-500">{t('settings.uiLanguageHint')}</p>
+        {localeError && (
+          <div className="mt-2 space-y-2">
+            <Banner kind="error" onClose={() => setLocaleError(false)}>
+              {t('settings.uiLanguageSaveError')}
+            </Banner>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={localeBusy}
+              onClick={() => void saveLocale(locale)}
+            >
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
+          {t('settings.content')}
+        </span>
         <Toggle
           checked={showNsfw}
           onChange={(v) => {
             setShowNsfw(v);
             localStorage.setItem(NSFW_KEY, v ? '1' : '0');
           }}
-          label="Show NSFW by default"
+          label={t('settings.showNsfw')}
         />
       </div>
 
       <div>
-        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Notifications</span>
+        <span className="mb-1.5 block text-[13px] font-bold text-slate-700">
+          {t('settings.notifications')}
+        </span>
         {notification.status === 'loading' && (
-          <p className="text-xs text-slate-500">Checking notification settings…</p>
+          <p className="text-xs text-slate-500">{t('settings.checkingNotifications')}</p>
         )}
         {notification.status === 'unavailable' && (
           <>
@@ -200,10 +254,14 @@ export default function Settings() {
               checked={false}
               onChange={() => {}}
               disabled
-              label="Message notifications"
+              label={t('settings.messageNotifications')}
             />
             <p className="mt-1.5 text-xs text-slate-500">
-              {unavailableMessage(notification.reason)}
+              {notification.reason === 'not_installed'
+                ? t('settings.notificationsNotInstalled')
+                : notification.reason === 'misconfigured'
+                  ? t('settings.notificationsMisconfigured')
+                  : t('settings.notificationsUnsupported')}
             </p>
           </>
         )}
@@ -213,10 +271,10 @@ export default function Settings() {
               checked={false}
               onChange={() => {}}
               disabled
-              label="Message notifications"
+              label={t('settings.messageNotifications')}
             />
             <p className="mt-1.5 text-xs text-slate-500">
-              Notifications are blocked in your browser settings.
+              {t('settings.notificationsBlocked')}
             </p>
           </>
         )}
@@ -226,12 +284,12 @@ export default function Settings() {
               checked={notification.checked}
               onChange={(v) => void toggleNotifications(v)}
               disabled={notificationBusy}
-              label="Message notifications"
+              label={t('settings.messageNotifications')}
             />
             <p className="mt-1.5 text-xs text-slate-500">
               {notification.checked
-                ? "On — you'll be notified when someone messages you."
-                : 'Off — get a notification when someone messages you.'}
+                ? t('settings.notificationsOn')
+                : t('settings.notificationsOff')}
             </p>
           </>
         )}
@@ -245,29 +303,27 @@ export default function Settings() {
       </div>
 
       {error && <Banner kind="error">{error}</Banner>}
-      {saved && <Banner kind="info">Saved.</Banner>}
+      {saved && <Banner kind="info">{t('common.saved')}</Banner>}
 
       <div className="flex flex-col gap-2 pt-2">
-        <Button onClick={() => void save()}>Save</Button>
+        <Button onClick={() => void save()}>{t('common.save')}</Button>
         <Button variant="ghost" onClick={() => navigate('/posts/mine')}>
-          My posts
+          {t('settings.myPosts')}
         </Button>
         <Button variant="ghost" onClick={() => void signOut()}>
-          Sign out
+          {t('settings.signOut')}
         </Button>
       </div>
 
       <div className="border-t border-slate-200 pt-4">
         <Button variant="danger" className="w-full" onClick={() => setDeleteOpen(true)}>
-          Delete my account
+          {t('settings.deleteAccount')}
         </Button>
       </div>
 
       <Sheet open={deleteOpen} onClose={closeDeletePopup}>
-        <h3 className="mb-1 text-base font-bold">Delete your account?</h3>
-        <p className="mb-4 text-sm leading-relaxed text-slate-600">
-          This permanently deletes your profile, posts, chats and messages. It cannot be undone.
-        </p>
+        <h3 className="mb-1 text-base font-bold">{t('settings.deleteTitle')}</h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">{t('settings.deleteBody')}</p>
         {deleteError && (
           <div className="mb-3">
             <Banner kind="error" onClose={() => setDeleteError(null)}>
@@ -282,7 +338,7 @@ export default function Settings() {
             disabled={deleteBusy}
             onClick={() => void deleteAccount()}
           >
-            {deleteBusy ? 'Deleting…' : 'Delete account'}
+            {deleteBusy ? t('settings.deleting') : t('settings.deleteButton')}
           </Button>
           <Button
             variant="ghost"
@@ -290,12 +346,12 @@ export default function Settings() {
             disabled={deleteBusy}
             onClick={closeDeletePopup}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
         </div>
       </Sheet>
 
-      <p className="text-xs text-slate-400">Plateia · the neighborhood square</p>
+      <p className="text-xs text-slate-400">{t('settings.footer')}</p>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../app/AuthProvider';
@@ -11,10 +12,10 @@ type ChatFilter = 'all' | 'author' | 'responder';
 /** The slice of a `messages` row AppLayout forwards with the realtime ping. */
 type MessageRow = { thread_id?: string; sender_id?: string; body?: string; created_at?: string };
 
-const EMPTY_COPY: Record<ChatFilter, { title: string; hint: string }> = {
-  all: { title: 'No conversations yet.', hint: 'Start one from your Interested list.' },
-  author: { title: 'No one has messaged your posts yet.', hint: 'Chats from posts you wrote will land here.' },
-  responder: { title: "You haven't started any chats yet.", hint: 'Tap "Start chat" on a post in Interested.' },
+const EMPTY_COPY: Record<ChatFilter, { titleKey: string; hintKey: string }> = {
+  all: { titleKey: 'chats.emptyAllTitle', hintKey: 'chats.emptyAllHint' },
+  author: { titleKey: 'chats.emptyAuthorTitle', hintKey: 'chats.emptyAuthorHint' },
+  responder: { titleKey: 'chats.emptyResponderTitle', hintKey: 'chats.emptyResponderHint' },
 };
 
 /** Newest first, tie-broken by id — the same order the RPC returns. */
@@ -33,6 +34,7 @@ function mergeThreads(prev: ThreadSummary[], incoming: ThreadSummary[]): ThreadS
 }
 
 export default function Chats() {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -50,13 +52,13 @@ export default function Chats() {
       setNextCursor(page.nextCursor);
       setError(null);
     } catch {
-      setError('Could not load your chats.');
+      setError(t('chats.errorLoad'));
       setThreads([]);
       setNextCursor(null);
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, t]);
 
   // Background refresh. A plain refetch would replace the list with page 1 and
   // throw away everything the user scrolled to, so merge instead: the newest
@@ -85,11 +87,11 @@ export default function Chats() {
       });
       setNextCursor(page.nextCursor);
     } catch {
-      setError('Could not load more chats.');
+      setError(t('chats.errorMore'));
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, filter]);
+  }, [nextCursor, filter, t]);
 
   useEffect(() => {
     void load();
@@ -142,25 +144,25 @@ export default function Chats() {
 
   return (
     <div className="p-4">
-      <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Chats</h2>
+      <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">{t('chats.title')}</h2>
 
       <Segmented
         value={filter}
         onChange={setFilter}
         className="mb-4"
         options={[
-          { value: 'all', label: 'All' },
-          { value: 'author', label: 'My posts' },
-          { value: 'responder', label: 'Responded' },
+          { value: 'all', label: t('chats.filterAll') },
+          { value: 'author', label: t('chats.filterAuthor') },
+          { value: 'responder', label: t('chats.filterResponder') },
         ]}
       />
 
       {error && <div className="mb-3"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
 
       {loading ? (
-        <Splash label="Loading chats…" />
+        <Splash label={t('chats.loading')} />
       ) : threads.length === 0 ? (
-        <EmptyState title={EMPTY_COPY[filter].title} hint={EMPTY_COPY[filter].hint} />
+        <EmptyState title={t(EMPTY_COPY[filter].titleKey)} hint={t(EMPTY_COPY[filter].hintKey)} />
       ) : (
         <>
           <ul className="space-y-3">
@@ -176,12 +178,12 @@ export default function Chats() {
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
                       {thread.unread && (
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-teal-600" aria-label="Unread" />
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-teal-600" aria-label={t('chats.unread')} />
                       )}
                       {thread.other_handle ? (
                         <span className="font-bold">@{thread.other_handle}</span>
                       ) : (
-                        <span className="font-bold text-slate-400">Anonymous</span>
+                        <span className="font-bold text-slate-400">{t('chats.anonymous')}</span>
                       )}
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
@@ -190,21 +192,21 @@ export default function Chats() {
                             : 'bg-slate-100 text-slate-500'
                         }`}
                       >
-                        {thread.my_role === 'author' ? 'Your post' : 'You replied'}
+                        {thread.my_role === 'author' ? t('chats.yourPost') : t('chats.youReplied')}
                       </span>
                     </span>
-                    {thread.last_at && <span className="shrink-0 text-[12px] text-slate-400">{relativeTime(thread.last_at)}</span>}
+                    {thread.last_at && <span className="shrink-0 text-[12px] text-slate-400">{relativeTime(thread.last_at, Date.now(), i18n.language)}</span>}
                   </div>
                   <p className={`truncate text-[13px] ${thread.unread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>
-                    {thread.last_body ?? 'Say hello'}
+                    {thread.last_body ?? t('chats.sayHello')}
                   </p>
                   {thread.post_excerpt && (
                     <p className="mt-0.5 truncate text-[12px] text-slate-400" title={thread.post_excerpt}>
-                      <span className="text-slate-400/80">Post: </span>
+                      <span className="text-slate-400/80">{t('chats.postPrefix')}</span>
                       {thread.post_excerpt}
                     </p>
                   )}
-                  {thread.blocked && <p className="mt-1 text-[12px] font-semibold text-red-600">Blocked</p>}
+                  {thread.blocked && <p className="mt-1 text-[12px] font-semibold text-red-600">{t('chats.blocked')}</p>}
                 </button>
               </li>
             ))}

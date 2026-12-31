@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { geocode, GeocodeError, type GeocodeResult } from '../lib/geo/geocode';
 import { Banner, Button } from './ui';
 
@@ -23,6 +24,7 @@ export function LocationField({
   value: LocationValue;
   onChange: (next: LocationValue) => void;
 }) {
+  const { t } = useTranslation();
   const [results, setResults] = useState<GeocodeResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,13 +36,13 @@ export function LocationField({
     setError(null);
     setResults([]);
     if (value.areaLabel.trim().length < 2) {
-      setError('Type at least two characters.');
+      setError(t('location.errorShort'));
       return;
     }
     setLoading(true);
     try {
       const found = await geocode(value.areaLabel.trim());
-      if (found.length === 0) setError('No matches — your text is saved as the area.');
+      if (found.length === 0) setError(t('location.noMatches'));
       setResults(found);
     } catch (e) {
       const code = e instanceof GeocodeError ? e.code : 'geocoder_error';
@@ -50,8 +52,8 @@ export function LocationField({
       } else {
         setError(
           code === 'rate_limited'
-            ? 'Too many searches — wait a moment.'
-            : 'Could not reach the geocoder. Try again.',
+            ? t('location.errorRateLimited')
+            : t('location.errorUnreachable'),
         );
       }
     } finally {
@@ -71,26 +73,26 @@ export function LocationField({
               void search();
             }
           }}
-          placeholder={searchable ? 'Your area — e.g. Exarchia, Athens' : 'Your area — e.g. Exarchia'}
+          placeholder={searchable ? t('location.placeholderSearchable') : t('location.placeholderPlain')}
           className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-3 text-[15px] outline-none focus:border-teal-600"
         />
         {searchable && (
           <Button type="button" size="sm" variant="ghost" onClick={() => void search()} disabled={loading}>
-            {loading ? '…' : 'Search'}
+            {loading ? t('location.searching') : t('location.search')}
           </Button>
         )}
       </div>
 
       {pinned ? (
         <p className="text-xs text-slate-500">
-          Pinned — coordinates stored for distance only, never shown.
+          {t('location.pinned')}
         </p>
       ) : searchable ? (
         <p className="text-xs text-slate-500">
-          Type an area, or search an address to pin it for distance matching.
+          {t('location.hintSearchable')}
         </p>
       ) : (
-        <p className="text-xs text-slate-400">Address search is off; your area is saved as text.</p>
+        <p className="text-xs text-slate-400">{t('location.hintPlain')}</p>
       )}
 
       {error && <Banner kind="error">{error}</Banner>}
