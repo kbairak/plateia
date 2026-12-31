@@ -8,6 +8,7 @@ import {
   savePendingLogin,
 } from '../lib/auth/pendingLogin';
 import { useAuth } from '../app/AuthProvider';
+import { devLoginEnabled } from '../lib/auth/devLogin';
 import { Banner, Button, TextField } from '../components/ui';
 
 /**
@@ -52,6 +53,46 @@ export default function Login() {
       setEmail(trimmedEmail);
       setCode('');
       setStep('code');
+    }
+  }
+
+  async function devSignIn() {
+    setError(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail.includes('@')) {
+      setError(t('login.errorInvalidEmail'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch('/__dev-login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        token_hash?: unknown;
+        verification_type?: unknown;
+      } | null;
+      const tokenType =
+        payload?.verification_type === 'signup'
+          ? 'signup'
+          : payload?.verification_type === 'magiclink'
+            ? 'magiclink'
+            : null;
+      if (!response.ok || typeof payload?.token_hash !== 'string' || !tokenType) {
+        throw new Error('dev_login_failed');
+      }
+      const { error: err } = await supabase.auth.verifyOtp({
+        token_hash: payload.token_hash,
+        type: tokenType,
+      });
+      if (err) throw err;
+      clearPendingLogin(window.localStorage);
+    } catch {
+      setError(t('login.errorDevSignIn'));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -125,6 +166,14 @@ export default function Login() {
           <Button onClick={() => void sendCode()} disabled={busy}>
             {busy ? t('login.sending') : t('login.sendCode')}
           </Button>
+          {devLoginEnabled && (
+            <>
+              <Button variant="ghost" onClick={() => void devSignIn()} disabled={busy}>
+                {t('login.devSignIn')}
+              </Button>
+              <p className="text-xs text-slate-400">{t('login.devHint')}</p>
+            </>
+          )}
         </div>
       )}
 

@@ -117,6 +117,12 @@ Open **<http://localhost:5178>**.
 
 ### Signing in for the first time
 
+- **Passwordless dev login (local only):** set `VITE_DEV_LOGIN=true` in `app/.env.local` and
+  restart `npm run dev`. Enter an email on `/login`; the account is created if needed and you go
+  straight to onboarding or the deck. It uses the local Supabase service role from `.env.local`,
+  refuses non-local Supabase URLs, and its endpoint exists only under the Vite dev server. Set the
+  flag to `false` (or remove it) and restart to turn it off. Never set it in CI/production.
+
 - **Email code:** enter any email on the login screen, then read the 6-digit code in **Mailpit** at
   <http://127.0.0.1:54324> and type it in. Sign-in is **code-only by design** — an emailed _link_
   opens a different browser context than an installed PWA (Safari on iOS), which breaks both the
@@ -183,6 +189,7 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 | --------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
 | `VITE_SUPABASE_URL`         | client               | Supabase API URL (`npx supabase status`)                                                |
 | `VITE_SUPABASE_ANON_KEY`    | client               | Supabase anon key                                                                       |
+| `VITE_DEV_LOGIN`            | client + dev server  | Local-only passwordless email login; `true` enables it, unset/`false` disables it        |
 | `VITE_VAPID_PUBLIC_KEY`     | client               | **Public** Web Push VAPID key, baked in at build time                                   |
 | `MAPBOX_SECRET_TOKEN`       | Edge Function secret | **Secret** Mapbox token in `supabase/functions/.env`; hosted via `supabase secrets set` |
 | `PUSH_DISPATCH_SECRET`      | Edge Function secret | Shared secret sent by the database trigger to `push-dispatch`                           |
@@ -190,7 +197,7 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 | `VAPID_PRIVATE_KEY`         | Edge Function secret | **Secret** Web Push VAPID private key; never commit                                     |
 | `VAPID_SUBJECT`             | Edge Function secret | VAPID contact subject, e.g. `mailto:noreply@getplateia.com`                             |
 | `PORT`                      | server               | API port (default `8787`)                                                               |
-| `SUPABASE_SERVICE_ROLE_KEY` | **test only**        | Local E2E helpers. Never ship or commit                                                 |
+| `SUPABASE_SERVICE_ROLE_KEY` | **test/dev only**    | Local E2E helpers and passwordless dev login. Never ship or commit                      |
 
 `.env.local` and `supabase/functions/.env` are git-ignored. `VITE_*` values are embedded in the
 client bundle; the others are not.
