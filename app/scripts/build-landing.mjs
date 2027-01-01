@@ -18,6 +18,7 @@ const TEMPLATES_DIR = path.join(REPO_ROOT, 'landing_page/templates');
 const ASSETS_DIR = path.join(REPO_ROOT, 'landing_page');
 const DEFAULT_SITE_URL = 'https://getplateia.com';
 const DECK_CARD_COUNT = 3;
+const LEGAL_DOCUMENTS = ['privacy', 'terms'];
 
 function escapeJsonForScript(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
@@ -46,6 +47,10 @@ async function translator(locale, sourceLocale, catalogs) {
 
 function localePath(locale, sourceLocale) {
   return locale === sourceLocale ? '/' : `/${locale}/`;
+}
+
+function legalPath(document, locale, sourceLocale) {
+  return locale === sourceLocale ? `/${document}` : `/${locale}/${document}`;
 }
 
 export async function buildLanding(options = {}) {
@@ -99,6 +104,9 @@ export async function buildLanding(options = {}) {
     const t = await translator(locale, sourceLocale, catalogs);
     env.addGlobal('t', t);
 
+    const legalLinks = Object.fromEntries(
+      LEGAL_DOCUMENTS.map((document) => [document, legalPath(document, locale, sourceLocale)]),
+    );
     const pathForLocale = localePath(locale, sourceLocale);
     const canonicalUrl = `${siteUrl}${pathForLocale}`;
     const alternates = [
@@ -128,6 +136,7 @@ export async function buildLanding(options = {}) {
       canonicalUrl,
       alternates,
       languageLinks,
+      legalLinks,
       scriptI18nJson: escapeJsonForScript(scriptI18n),
       countLabelInitial: countLabels[0],
     });
@@ -143,6 +152,53 @@ export async function buildLanding(options = {}) {
       languageLinks,
       scriptI18n,
     });
+
+    for (const document of LEGAL_DOCUMENTS) {
+      const legalCanonicalPath = legalPath(document, locale, sourceLocale);
+      const legalCanonicalUrl = `${siteUrl}${legalCanonicalPath}`;
+      const legalAlternates = [
+        ...enabledLocales.map((alt) => ({
+          hreflang: alt,
+          href: `${siteUrl}${legalPath(document, alt, sourceLocale)}`,
+        })),
+        {
+          hreflang: 'x-default',
+          href: `${siteUrl}${legalPath(document, sourceLocale, sourceLocale)}`,
+        },
+      ];
+      const legalLanguageLinks = enabledLocales.map((alt) => ({
+        code: alt,
+        href: legalPath(document, alt, sourceLocale),
+        label: catalogs[alt][`language.${alt}`] ?? alt,
+        current: alt === locale,
+      }));
+      const legalHtml = env.render(`legal/${document}-${locale}.njk`, {
+        locale,
+        document,
+        canonicalUrl: legalCanonicalUrl,
+        alternates: legalAlternates,
+        languageLinks: legalLanguageLinks,
+        legalLinks,
+        localeHome: pathForLocale,
+        pageTitle: t(`legal.${document}.metaTitle`),
+        heading: t(`legal.${document}.heading`),
+        metaDescription: t(`legal.${document}.metaDescription`),
+      });
+      const legalOut = path.join(
+        outDir,
+        locale === sourceLocale ? `${document}.html` : `${locale}/${document}.html`,
+      );
+      fs.mkdirSync(path.dirname(legalOut), { recursive: true });
+      fs.writeFileSync(legalOut, legalHtml, 'utf8');
+      outputs.push({
+        locale,
+        document,
+        file: legalOut,
+        canonicalUrl: legalCanonicalUrl,
+        alternates: legalAlternates,
+        languageLinks: legalLanguageLinks,
+      });
+    }
   }
 
   for (const asset of ['styles.css', 'script.js', 'favicon.svg']) {
@@ -151,6 +207,11 @@ export async function buildLanding(options = {}) {
       fs.mkdirSync(outDir, { recursive: true });
       fs.copyFileSync(src, path.join(outDir, asset));
     }
+  }
+
+  const fontsDir = path.join(assetsDir, 'fonts');
+  if (fs.existsSync(fontsDir)) {
+    fs.cpSync(fontsDir, path.join(outDir, 'fonts'), { recursive: true });
   }
 
   logger.log(

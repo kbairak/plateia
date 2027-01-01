@@ -24,8 +24,11 @@ import { Banner, Button, TextField } from '../components/ui';
  * asked for them. Re-introduce them here then. See DESIGN.md → "Deferred".
  */
 export default function Login() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { session, loading } = useAuth();
+  const legalBaseUrl = i18n.language?.startsWith('el')
+    ? 'https://getplateia.com/el'
+    : 'https://getplateia.com';
   const [initialPending] = useState(() => readPendingLogin(window.localStorage));
   const [email, setEmail] = useState(initialPending?.email ?? '');
   const [code, setCode] = useState('');
@@ -178,6 +181,27 @@ export default function Login() {
       )}
 
       {error && <div className="w-full max-w-[320px]"><Banner kind="error">{error}</Banner></div>}
+      <p className="max-w-[320px] text-xs leading-relaxed text-slate-400">
+        {t('login.legalAgreePrefix')}{' '}
+        <a
+          className="font-semibold text-teal-700 underline underline-offset-2"
+          href={`${legalBaseUrl}/terms`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t('login.termsLink')}
+        </a>{' '}
+        {t('login.legalAgreeSuffix')}{' '}
+        <a
+          className="font-semibold text-teal-700 underline underline-offset-2"
+          href={`${legalBaseUrl}/privacy`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t('login.privacyNotice')}
+        </a>
+        .
+      </p>
       <p className="text-xs text-slate-400">{t('login.accountRequired')}</p>
     </div>
   );

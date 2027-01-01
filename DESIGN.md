@@ -1,277 +1,292 @@
-# Design: Reporting Posts and Messages
+# Design: Beta Legal Pages, Contact Mailbox, and Self-Hosted Fonts
 
 ## Problem Statement
 
-Users can block and leave/close chats, but there is no way to flag problematic posts or messages
-for future moderation. Reporting must capture structured, trustworthy data now without building a
-moderation console or taking automatic enforcement actions yet. Reports should work within existing
-visibility, block, leave/close, soft-state, and privacy rules.
+Plateia is entering a private beta with real users in the EU/Greece. It processes account emails,
+approximate location and coordinates for proximity, user posts/messages, push subscriptions,
+reports/blocks, and moderation data. Without minimum legal disclosures, a clear content policy, and
+a working private contact channel, the beta is not ready to invite users.
 
-This design adds reporting for **posts** and **messages**, saved only in the database for later
-moderation. Moderator-facing UI and verdicts are deliberately deferred.
+A previous attempt spent too much time building polished, mobile-friendly legal pages under the
+landing site and wiring them into login. This design keeps the deliverable minimal: two honest
+documents, accessible before signup, plus a working `info@getplateia.com` mailbox visible in
+Resend.
 
 ## Goals
 
-- A signed-in user can report a visible, non-own post from Deck or Interested cards.
+- Publish a plain-language Privacy Policy and Terms of Use in English and Greek, accessible from
+  the landing site and the login screen before signup.
 
-- A signed-in user can report a visible, non-own message from ChatThread.
+- Cover the practical GDPR, consumer-protection, and community-safety baseline for a private beta.
 
-- Reports capture reporter, target, required reason category, optional details, timestamp, and
-  report cycle.
+- Use one public contact address, `info@getplateia.com`, and make incoming mail readable/repliable
+  in Resend without building an app inbox.
 
-- Report cycles are modeled now: one open cycle per target; duplicate reports by the same reporter
-  in one cycle are idempotent; after a future cycle closes, a later report can start a new cycle.
+- Avoid new backend features, tracking, consent infrastructure, or retention jobs.
 
-- Reports respect blocks, leaves/closures, frozen history, NSFW marking, and content visibility.
+- Remove the landing site's runtime Google Fonts request by self-hosting the existing typefaces.
 
-- Stored reports reference live content only; no content snapshots. Target/reporter deletion
-  cascades.
-
-- Reporting itself causes no visible or automatic enforcement side effect.
+- Record the minimum non-code operator checklist (processor agreements, deletion/access handling,
+  breach response).
 
 ## Out of Scope
 
-- Moderation UI, moderation queue, report browsing, or verdict actions (Keep/Remove/Restore/etc.).
+- Cookie consent banner or consent management platform.
 
-- APIs or UI to close/resolve report cycles now; schema is ready for later moderation.
+- Analytics, advertising pixels, or new third-party scripts.
 
-- Auto-hide thresholds, automatic content removal, account suspension, or user reports.
+- Separate Cookie Policy, separate Community Guidelines page, or separate Imprint page.
 
-- Notifications to reported users, reporter identities exposed to anyone, or reporter status
-  badges.
+- Checkbox-based acceptance, stored acceptance records, or acceptance versioning.
 
-- Report rate limiting/quotas across different targets, anti-brigading scoring, or trust levels.
+- Automated data export, DSAR tooling, or consent database.
 
-- Evidence snapshots or retention after target/reporter account deletion.
+- New data retention/purge jobs. The policy describes current behaviour honestly; concrete purge
+  schedules are deferred until before public launch.
 
-- Editing/deleting reports, appeals, audit UI, or bulk reporting.
+- Full DSA notice-and-action machinery, transparency reporting, or formal legal review.
+
+- Keeping Google Fonts or any runtime third-party font/CDN request.
+
+- Business registration, VAT/ΑΦΜ details, payments, donations, or consumer-sales terms.
+
+- Legal pages inside the SPA or a new app route.
+
+- Deleting or migrating Papaki domain services beyond mail-routing changes needed for Resend.
 
 ## Proposed Solution
 
-### Reporter experience
+Ship two static legal pages on the existing landing site:
 
-- **Posts:** a subtle Report action on Deck cards and Interested cards.
+- `/privacy` and `/terms` in English.
 
-- **Messages:** a subtle Report action on non-own message rows in ChatThread.
+- `/privacy/el` and `/terms/el` in Greek.
 
-- Tapping opens one shared bottom sheet:
-  - required reason category;
+The landing footer links to both documents in the current locale. The login screen adds one notice
+with links:
 
-  - optional short details text;
+> By signing in, you agree to Terms and confirm you are 18+. Privacy Policy.
 
-  - Submit and Cancel.
+No checkbox, no acceptance table, no bundled consent. Push notification permission remains a
+separate browser prompt. Optional processing added later (analytics/marketing) will require its own
+opt-in, not a Privacy Policy checkbox.
 
-- On NSFW posts, the sexual-content category is labeled **Unmarked NSFW** and is
-  unavailable/rejected because the post is already marked NSFW. On messages the same category is
-  labeled **Sexual content** because messages have no NSFW flag.
+The Privacy Policy is the GDPR transparency notice for controller **Konstantinos Bairaktaris**, an
+individual based in Greece, contact `info@getplateia.com`. It covers:
 
-- Submitting shows brief success feedback. The target/reporter state does not visibly change and
-  the form acts as confirmation; no extra confirmation dialog.
+- Data categories: email, auth session data, approximate area/coordinates used for distance, posts,
+  messages, shortlist/block/report data, push subscription data, moderation actions, IP and
+  provider logs, geocoding queries, and emails sent to `info@getplateia.com`.
 
-- Repeating a report in the same open cycle is an idempotent success without another row or reason
-  change.
+- Purposes and lawful bases: providing the service, safety/moderation/security, legal compliance,
+  and push consent.
 
-- Own content and hidden/blocked/removed/unavailable targets never show the action; server guards
-  enforce it regardless of client UI.
+- Recipients/processors: Supabase (EU region), Cloudflare, Resend, Mapbox, and browser push
+  delivery; international-transfer safeguards where applicable. No Google Fonts recipient because
+  fonts become self-hosted.
 
-### Reason categories
+- Retention described against current behaviour: account and content until deletion or moderation
+  removal; safety/report data as long as needed for moderation/legal needs; provider logs/backups
+  per provider terms. No invented purge periods.
 
-One shared compact set, stored as stable codes with localized UI labels:
+- Rights and Greek supervisory authority (HDPA), account deletion through Settings, and the contact
+  email for other requests.
 
-- Spam
+- Storage/cookies: strictly necessary auth/localStorage/PWA state; no analytics or tracking
+  cookies; no cookie banner.
 
-- Harassment or abuse
+- Age: 18+ only; not directed to children.
 
-- Hate
+- Security, changes, and effective date.
 
-- Violence or threats
+Terms of Use includes the community rules in a clear section:
 
-- Unmarked NSFW (posts) / Sexual content (messages)
+- Beta service provided as-is, may change or stop, no availability guarantee, possible data reset.
 
-- Other
+- Eligibility 18+, account responsibility, one account.
 
-Details are optional short plain text for nuance. Category labels are localized; stored codes and
-details are not translated and are visible only to server/moderation surfaces later.
+- Acceptable use/community rules: no harassment, hate, threats, sexual content involving minors,
+  illegal services, scams, spam, doxxing, or impersonation; NSFW posts must be flagged.
 
-### Report cycles
+- User content ownership and limited licence to host/display/moderate.
 
-- Each target (post or message) has report cycles.
+- Moderation: reporting, blocking, removal, suspension, ban, and contact route.
 
-- The first report for a target with no open cycle creates an open cycle and attaches the report.
+- Offline meetups: no background checks, no guarantees, meet safely at own risk.
 
-- Further reports for that target attach to the existing open cycle.
+- Liability/disclaimers that do not exclude non-waivable Greek/EU consumer rights.
 
-- At most one reporter may have one report per target per cycle; repeat submission within the same
-  open cycle is an idempotent no-op.
+- Account deletion/termination, IP, changes, Greek governing law, and contact details.
 
-- Once a cycle is closed (future moderation action), later reports create a fresh open cycle and
-  the same reporter may report the target again in that new cycle.
+Both documents use plain language, an effective/last-updated date, and no external scripts or
+third-party font requests. The Greek versions are complete translations, not summaries. There is no
+English-prevails clause against Greek consumers.
 
-- No cycle closes automatically and no close/resolve action ships in this phase.
+### Self-hosted fonts
 
-- Reports belong to a cycle; the cycle owns the target reference so reports and target identity
-  cannot drift apart.
+Replace the landing site's Google Fonts stylesheet/preconnects with local WOFF2 font assets served
+from the landing build. Preserve the current visual typography and language coverage (including
+Greek where currently supported), include font license files, and keep a system-font fallback
+stack. Legal pages use the same self-hosted landing styles, so no Google Fonts request occurs
+anywhere.
 
-### Eligibility and target guards
+### Contact mailbox
 
-Server-side submission requires an authenticated reporter and checks:
+Papaki check confirmed no active email product/mailbox under `getplateia.com`; the Email Manager
+reported no existing accounts. Root MX still points to Papaki's old mail host and is unused.
 
-- **Posts:** post exists, is open/visible to reporter, not authored by reporter, and not hidden by
-  an active block in either direction. Closed/expired/unavailable posts return a generic
-  unavailable error. The sexual-content category is rejected when the post is marked NSFW.
+Configure Resend receiving:
 
-- **Messages:** reporter can read the message under current rules (active membership,
-  voluntary-left frozen cutoff, block freeze), and is not the sender. Removed/non-participant
-  access or hidden messages return generic unavailable.
+- Enable receiving on the verified domain and create a Resend Inbox for `info@getplateia.com`.
 
-- Reporting is allowed regardless of chat close state when the message/post is still readable;
-  closed chats remain readable. Reporting a frozen left-history message is allowed because it is
-  visible to that reporter.
+- Switch root MX from the Papaki mail host to the Resend receiving MX.
 
-- A report never blocks, hides, leaves, closes, or modifies the target or reporter relationship.
+- Keep outbound auth email working: verify Resend DKIM/SPF/DMARC and Supabase OTP delivery after
+  the MX change; do not remove records blindly.
 
-- Block/leave/close behavior is otherwise unchanged.
+- Use Resend's dashboard Inbox to read and reply; no webhook/backend inbox is built.
 
-### Data model
-
-- **Report cycles** reference either a post or a message (exactly one target, cascading with target
-  deletion), with open timestamp and nullable close timestamp for future moderation. A partial
-  unique constraint ensures at most one open cycle per target.
-
-- **Reports** reference a cycle, reporter, stable reason code, optional details, and created
-  timestamp. Uniqueness is one report per reporter per cycle.
-
-- **Unified storage:** one cycle table and one report table for both post and message reports, with
-  nullable target foreign keys on cycles. This preserves referential integrity/cascades and gives
-  future moderation one queue; future user reports can extend with another nullable target FK.
-
-- **References only:** no snapshots of reported post/message bodies. Target deletion cascades its
-  cycles/reports; reporter deletion cascades their reports (empty open cycles are inert and may
-  remain without affecting behavior).
-
-- Reports/cycles are server-managed; clients never read or write them directly. Only authenticated
-  report-submission RPCs expose writes; moderation reads come later.
-
-- Additive migration; no existing posts/messages/threads changed. No legacy report data.
+- Publish the legal pages/contact only after a real external test email to `info@getplateia.com`
+  arrives in Resend and a sign-in code still arrives.
 
 ## Key Design Decisions
 
-| Decision        | Choice                                                                  | Rationale                                                            |
-| --------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Scope           | Report posts and messages; save rows only                               | Capture trustworthy data before building moderation                  |
-| Reason input    | Required category + optional short details                              | Structured triage with room for nuance                               |
-| Categories      | Shared six-category set with stable codes                               | Consistent moderation filters across posts/messages                  |
-| Sexual category | Shared `sexual_content` code; contextual labels                         | One bucket while forbidding “Unmarked NSFW” on marked-NSFW posts     |
-| Retention       | References only; cascade on target/reporter deletion                    | Avoid duplicate content/privacy retention; single source of truth    |
-| Duplicates      | One report per reporter per cycle; idempotent in same cycle             | Prevents spam while allowing future cycles                           |
-| Cycles          | Modeled now; lazy open on first report; close deferred                  | Ready for future moderation without building it now                  |
-| Eligibility     | Visible, non-own only; server-enforced                                  | Avoid blind/retaliatory reports; respect blocks/leave/frozen history |
-| Side effects    | None; reporting only persists data                                      | Explicitly passive phase                                             |
-| Storage layout  | Unified cycles + reports tables with nullable target FKs                | Preserves FKs/cascades and gives future moderation one queue         |
-| Reporter UI     | Deck + Interested post cards, non-own ChatThread messages, shared sheet | Contextual reporting wherever content is encountered                 |
+| Decision               | Choice                                                       | Rationale                                                                |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Document set           | Privacy Policy + Terms with community rules section          | Minimum user-facing baseline; avoids extra pages                         |
+| Operator               | Konstantinos Bairaktaris, individual, Greece, no ΑΦΜ/address | Confirmed current operation; no monetization/entity                      |
+| Operating location/law | Greece/EU, HDPA, Greek law                                   | Service and operator in Greece; EU users                                 |
+| Acceptance             | Login notice only; no checkbox or acceptance DB              | Terms acceptance is contract, not GDPR consent; keeps scope small        |
+| Languages              | Complete English + Greek static versions                     | Greek-facing service needs understandable disclosures                    |
+| Hosting                | Static landing routes, not SPA                               | Accessible pre-signup; simple deploy and link                            |
+| Cookie banner          | None                                                         | No analytics/non-essential cookies; only storage disclosure needed       |
+| Third-party fonts      | Self-host existing landing WOFF2 fonts in beta               | Removes Google IP transfer; simplifies privacy copy; small static change |
+| Retention              | No new purge jobs; policy states real criteria               | Avoids backend work; honest for beta                                     |
+| Contact mailbox        | `info@getplateia.com` through Resend Inbox                   | User wants mail visible/repliable in Resend                              |
+| Mail routing           | Switch root MX to Resend because no Papaki mailboxes exist   | Confirmed unused; test before publishing                                 |
+| Moderation/DSA         | Rules + report/block + contact; no full DSA machinery        | Private-beta minimum; revisit before public launch                       |
+| Internal compliance    | Non-code operator checklist                                  | DPAs/deletion/breach hygiene required but not user-facing                |
 
 ## Integration Points
 
-- **Database:** add report cycle/report storage, target/reporter FKs, partial uniqueness for open
-  cycles, per-cycle reporter uniqueness, server-only table privileges/RLS, and authenticated
-  security-definer submission RPCs for posts and messages with visibility/NSFW guards.
+- **Landing site**: existing static/Nunjucks build, locale catalogs, footer, styles, and Cloudflare
+  Pages deploy. New legal routes must build for both English and Greek and stay mobile-readable.
+  Replace Google Fonts `<link>`/preconnect tags with local `@font-face` assets and license files.
 
-- **App API/types:** report submission wrappers and reason/category constants; localized labels
-  mapped to stable codes; no report read APIs in this phase.
+- **Font assets**: bundle only required WOFF2 files/weights and subsets, keep them in the landing
+  public output, and verify Greek/English glyph coverage and visual parity before deploy.
 
-- **Deck and Interested:** subtle Report action on post cards; pass post NSFW state to hide/disable
-  Unmarked NSFW category; no change to swipe/shortlist/chat behavior.
+- **App login screen**: localized notice with Terms/Privacy links and 18+ wording. No new route and
+  no database write.
 
-- **ChatThread:** subtle Report action on visible non-own messages; no action on own messages,
-  hidden/removed identities, or system/non-message content.
+- **App localization catalogs**: new notice keys in English and Greek.
 
-- **Shared report sheet + i18n:** category list, contextual NSFW label, optional details field,
-  submit/cancel, success/error copy in all enabled locales.
+- **DNS/Cloudflare + Resend**: manual operational configuration for receiving/inbox and MX; verify
+  against existing sending DNS and Supabase OTP sign-in.
 
-- **Preserved contracts:** block/leave/close rules, read visibility, privacy (no coordinates,
-  reporter identity never exposed to reported user), existing message/post tables unchanged.
+- **Papaki**: domain remains at Papaki; its old mail routing is unused. No active Papaki mailboxes
+  to preserve.
+
+- **Production email runbook**: update with Resend receiving/inbox setup, MX change, rollback
+  record, and test evidence.
+
+- **Existing privacy invariants that must not break**: no coordinates in read RPC responses;
+  posters anonymous until chat; no guest access; account deletion cascade continues to remove
+  account data.
 
 ## Data & Schema
 
-- `report_cycles`: identity, nullable post target FK, nullable message target FK,
-  exactly-one-target check, opened timestamp, nullable closed timestamp; cascades from target
-  deletion; partial unique constraint one open cycle per post/message target.
+- No database migrations, tables, columns, RPCs, or RLS changes.
 
-- `reports`: identity, cycle FK cascade, reporter FK cascade, reason code check against allowed
-  stable codes, optional details text, created timestamp; unique cycle + reporter.
+- No saved acceptance record, consent record, or analytics event.
 
-- Report rows immutable in this phase; cycle closure/outcomes added/used by future moderation.
+- No new collection. `info@getplateia.com` receives user correspondence through Resend; messages
+  are stored by Resend and can be deleted there. Self-hosted fonts cause no third-party request.
 
-- No snapshots, no mutation of posts/messages, no existing-data backfill, additive migration only.
+- Existing retention behaviour is disclosed as-is: posts/messages/profiles remain until account
+  deletion or moderation removal; reports/safety data remain as needed for moderation/legal needs;
+  push subscriptions follow existing pruning; infrastructure logs/backups follow provider terms.
+
+- Account deletion currently cascades through auth-user deletion; the policy points to Settings for
+  erasure and to `info@getplateia.com` for other rights requests.
 
 ## Non-Functional Requirements
 
-- **Performance:** target/report indexes support cycle lookup and uniqueness; submission is a
-  single transactional RPC; no impact on deck/chat read paths.
+- **Performance**: static pages only; fonts served from the same origin with only needed weights
+  and fallbacks. No third-party font round-trip.
 
-- **Security:** auth required; server visibility/non-own/NSFW checks; tables inaccessible directly
-  to clients; reporter identity never returned to reported users; target existence hidden via
-  generic unavailable errors; no coordinates exposed.
+- **Security**: no secrets or personal data in repo; legal pages static; contact email public by
+  design. Do not commit DNS/Resend credentials.
 
-- **Observability:** report/cycle timestamps and reason/details are the stored record; no new
-  analytics required in this passive phase.
+- **Accessibility**: readable typography, semantic headings/links, mobile-friendly layout matching
+  landing; legal links open without auth.
 
-- **Backwards compatibility:** additive; existing app behavior and visibility unchanged except new
-  report controls; no legacy report rows.
+- **Observability**: no app telemetry. Verify via link checks, production build, and real Resend
+  inbound/outbound tests.
 
-- **Localization/accessibility:** category labels, sheet copy, and feedback localized; report
-  controls keyboard/screen-reader accessible and not color-only.
+- **Backwards compatibility**: existing landing routes/locales and auth email delivery must keep
+  working. Changing MX must not break OTP sign-in.
 
 ## Error Handling
 
-- Unauthenticated or malformed requests rejected; invalid reason/details length rejected.
+- **Broken legal links or missing locale page**: fail before deploy via landing build/tests and
+  manual link check; both locale routes must return 200.
 
-- Own, hidden, blocked, removed, unavailable, or NSFW-category-on-NSFW-post reports rejected with
-  generic unavailable/invalid-reason errors; no target details leaked.
+- **Unfinished Greek copy**: do not publish partial translations; ship both languages complete.
 
-- Concurrent first reports for the same target converge on one open cycle via partial uniqueness
-  and transactional retry/no-op logic.
+- **Resend MX misconfiguration**: snapshot current DNS first; if mail routing breaks, restore the
+  previous MX record and debug before publishing. Since no existing mailboxes use Papaki, loss of
+  unreachable inbound mail is the only new-address risk; outbound OTP delivery is the critical
+  regression to test.
 
-- Duplicate same-reporter report in the open cycle succeeds idempotently without altering the
-  original reason/details.
+- **Resend inbox not receiving**: do not publish `info@getplateia.com` as live contact until an
+  external test message appears in Resend and a reply works.
 
-- Failed submissions persist nothing and show generic UI error; successful submission shows brief
-  feedback and leaves target UI unchanged.
+- **Missing/broken font asset**: system-font fallback stack keeps text readable; verify no 404s and
+  visual parity in both locales before deploy.
 
-- Target/reporter deletion cascades cleanly; no dangling report rows.
-
-- Rollback: additive schema; removing UI/RPCs leaves inert tables; no destructive cleanup required.
+- **Policy becomes inaccurate after product change**: treat legal copy as part of the change
+  checklist for any new data category, processor, or tracker.
 
 ## Phasing
 
-- **MVP:** unified report cycles/reports schema + guards, post/message submission RPCs, shared
-  report sheet on Deck/Interested/ChatThread, categories/NSFW rule, localization, DB and e2e tests.
+- **MVP (private beta)**: bilingual Privacy + Terms on landing, footer links, login notice with 18+
+  wording, self-hosted landing fonts, working Resend Inbox for `info@getplateia.com`, internal
+  operator checklist, deployment verification.
 
-- **Deferred:** moderation UI/queue, cycle close/resolution actions, auto-hide/moderation
-  enforcement, user reports, rate limits/anti-abuse scoring, appeals, notifications, report status
-  UI, snapshot retention.
+- **Deferred (before public launch / monetization)**: formal legal review, concrete retention/purge
+  schedules, acceptance record if needed, DSA review, business/entity details and consumer-sales
+  terms if monetized.
 
 ## Success Criteria
 
-- [ ] Signed-in user can report a visible non-own post from Deck and Interested via the shared
-      sheet; own/hidden/blocked/closed/expired posts are rejected server-side.
+- [ ] `/privacy`, `/terms`, `/privacy/el`, `/terms/el` return 200 and are linked from the landing
+      footer in the matching locale.
 
-- [ ] Signed-in user can report a visible non-own message from ChatThread; own/hidden/removed
-      messages are rejected; left/frozen visible history follows read rules.
+- [ ] Login shows the localized notice: agree to Terms, confirm 18+, Privacy Policy link; no
+      checkbox and no new DB write.
 
-- [ ] Required category + optional details are stored; categories use stable codes and localized
-      labels; Unmarked NSFW is forbidden on marked-NSFW posts while Sexual content works on
-      messages.
+- [ ] Privacy Policy names Konstantinos Bairaktaris, Greece, `info@getplateia.com`, and covers
+      data, purposes/legal bases, processors/transfers, retention, rights/HDPA, storage/cookies,
+      age, and changes.
 
-- [ ] One open cycle per target is created lazily; duplicate reporter in same cycle is idempotent
-      with one row; future closed cycles allow a new cycle/report by same reporter.
+- [ ] Terms includes beta terms, 18+, community rules, moderation/report/block, content licence,
+      meetup safety, liability limits preserving mandatory consumer rights, deletion, Greek law.
 
-- [ ] Reports/cycles use references only, cascade on target/reporter deletion, and are inaccessible
-      directly to clients.
+- [ ] Papaki shows no active mailbox; root MX points to Resend receiving; Resend Inbox exists for
+      `info@getplateia.com`.
 
-- [ ] Reporting has no visible or automatic enforcement side effect.
+- [ ] External test email to `info@getplateia.com` appears in Resend and can be replied to.
 
-- [ ] DB/RLS tests, app checks, and e2e tests cover submission, guards, cycles, duplicates, and UI.
+- [ ] Supabase email-code sign-in still delivers after DNS change.
+
+- [ ] No cookie banner, no new analytics/trackers; no runtime Google Fonts or third-party font
+      request. Self-hosted fonts render correctly in English and Greek with licenses included.
+
+- [ ] Internal checklist records processor DPAs/terms (Supabase, Cloudflare, Resend, Mapbox),
+      deletion/access handling, and breach response.
+
+- [ ] `make check` and `make build` pass; production landing deploy verified.
 
 ## Open Questions
 

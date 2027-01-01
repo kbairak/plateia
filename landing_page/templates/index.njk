@@ -19,12 +19,6 @@
     <link rel="canonical" href="{{ canonicalUrl }}" />
     {% for alt in alternates %}<link rel="alternate" hreflang="{{ alt.hreflang }}" href="{{ alt.href }}" />
     {% endfor %}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&amp;family=Fraunces:ital,opsz,wght@0,9..144,500..900;1,9..144,500..900&amp;display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="/styles.css" />
     <script>
       document.documentElement.classList.add('js');
@@ -518,6 +512,11 @@
 
         <div class="footer-bottom">
           <p>{{ t('footer.copyright') }}</p>
+          <nav class="footer-legal" aria-label="{{ t('footer.legalAria') }}">
+            <a href="{{ legalLinks.privacy }}">{{ t('footer.privacy') }}</a>
+            <a href="{{ legalLinks.terms }}">{{ t('footer.terms') }}</a>
+            <a href="mailto:info@getplateia.com">{{ t('footer.contact') }}</a>
+          </nav>
           <p>{{ t('footer.madeBy') }}</p>
         </div>
       </div>

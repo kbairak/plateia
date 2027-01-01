@@ -13,6 +13,8 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 const server = http.createServer((req, res) => {
@@ -25,6 +27,10 @@ const server = http.createServer((req, res) => {
   }
   let file = requested;
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+  if (!fs.existsSync(file) && !path.extname(urlPath)) {
+    const htmlFile = `${file}.html`;
+    if (fs.existsSync(htmlFile)) file = htmlFile;
+  }
   if (!fs.existsSync(file)) {
     res.writeHead(404);
     res.end('Not found');

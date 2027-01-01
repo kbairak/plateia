@@ -44,6 +44,34 @@ describe('landing build', () => {
     expect(fs.existsSync(path.join(outDir, 'styles.css'))).toBe(true);
     expect(fs.existsSync(path.join(outDir, 'favicon.svg'))).toBe(true);
     expect(el).not.toMatch(/https?:\/\/(?:rest\.)?api\.transifex\.com/);
+
+    const privacyEn = fs.readFileSync(path.join(outDir, 'privacy.html'), 'utf8');
+    const privacyEl = fs.readFileSync(path.join(outDir, 'el/privacy.html'), 'utf8');
+    const termsEn = fs.readFileSync(path.join(outDir, 'terms.html'), 'utf8');
+    const termsEl = fs.readFileSync(path.join(outDir, 'el/terms.html'), 'utf8');
+    expect(privacyEn).toContain('<html lang="en">');
+    expect(privacyEl).toContain('<html lang="el">');
+    expect(privacyEn).toContain('Privacy Policy');
+    expect(privacyEl).toContain('Πολιτική Απορρήτου');
+    expect(termsEn).toContain('Terms of Use');
+    expect(termsEl).toContain('Όροι Χρήσης');
+    expect(privacyEn).toContain('rel="canonical" href="https://getplateia.com/privacy"');
+    expect(privacyEl).toContain('rel="canonical" href="https://getplateia.com/el/privacy"');
+    expect(privacyEn).toContain('hreflang="el" href="https://getplateia.com/el/privacy"');
+    expect(privacyEl).toContain('href="/privacy"');
+    expect(termsEl).toContain('href="/el/privacy"');
+    expect(en).toContain('href="/privacy"');
+    expect(el).toContain('href="/el/privacy"');
+    expect(el).toContain('href="/el/terms"');
+    expect(en).toContain('href="mailto:info@getplateia.com"');
+    expect(fs.existsSync(path.join(outDir, 'fonts/dm-sans-latin.woff2'))).toBe(true);
+    expect(fs.readFileSync(path.join(outDir, 'styles.css'), 'utf8')).toContain(
+      "url('/fonts/dm-sans-latin.woff2')",
+    );
+    for (const html of [en, el, privacyEn, privacyEl, termsEn, termsEl]) {
+      expect(html).not.toContain('fonts.googleapis.com');
+      expect(html).not.toContain('fonts.gstatic.com');
+    }
   });
 
   it('keeps autoescaping for normal strings and allows trusted _html only', async () => {
@@ -69,6 +97,8 @@ describe('landing build', () => {
     await buildLanding({ outDir, enabledLocales: ['en'], logger: { log() {}, warn() {} } });
     const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     expect(fs.existsSync(path.join(outDir, 'el/index.html'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'privacy.html'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'el/privacy.html'))).toBe(false);
     expect(html).not.toContain('hreflang="el"');
     expect(html).not.toContain('lang="el"');
     expect(html).toContain('href="/"');

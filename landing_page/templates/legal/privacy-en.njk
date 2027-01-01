@@ -1,0 +1,70 @@
+{% extends "legal/base.njk" %}
+{% block content %}
+<p>Plateia is a neighborhood help board for local and remote favors. This policy explains what personal data we process when you use the Plateia private beta at app.getplateia.com or getplateia.com (the “Service”), why we process it, who we share it with, and your rights. Plateia is a private beta: features may change, and this policy describes current practice.</p>
+
+<h2>1. Who is responsible</h2>
+<p>Plateia is operated by Konstantinos Bairaktaris, an individual based in Greece. He is the controller for the personal data described here. Questions or requests: <a href="mailto:info@getplateia.com">info@getplateia.com</a>. We have not appointed a Data Protection Officer; please contact us first.</p>
+
+<h2>2. Data we process</h2>
+<ul>
+  <li><strong>Account:</strong> email address, one-time sign-in codes, session tokens, account timestamps, profile handle, languages you read, and interface language.</li>
+  <li><strong>Location:</strong> the area label and coordinates you type or choose through search, used to calculate distance and proximity. Exact coordinates are stored on the server and are not returned in app read responses; the app shows an area label and rounded distance. Remote posts store no location.</li>
+  <li><strong>Content and activity:</strong> post text, language, NSFW flag, expiry, local/remote setting, and status; shortlist/swipe choices; direct and group chats, messages, memberships, and read state; reports (reason and details), blocks, moderation actions, and removals.</li>
+  <li><strong>Notifications:</strong> if you enable Web Push, your browser push subscription (endpoint, keys, platform, last seen) and notification preferences. Your browser grants the permission.</li>
+  <li><strong>Technical data:</strong> IP address, browser and device metadata, timestamps, and request, error, and authentication logs processed by our hosting and authentication providers; geocoding queries sent to Mapbox when you search for or resolve an area.</li>
+  <li><strong>Correspondence:</strong> emails you send to <a href="mailto:info@getplateia.com">info@getplateia.com</a>, stored in Resend.</li>
+</ul>
+
+<h2>3. Why we process it and legal bases</h2>
+<ul>
+  <li><strong>Providing the Service</strong> — account, posts, chats, shortlist, geocoding and distance, notifications: performance of a contract (Article 6(1)(b) GDPR) and pre-contract steps.</li>
+  <li><strong>Safety and moderation</strong> — reports, blocks, moderation, spam and abuse prevention, rate limits, security: legitimate interests (Article 6(1)(f) GDPR).</li>
+  <li><strong>Push notifications</strong> — consent (Article 6(1)(a) GDPR), given through your browser and withdrawable at any time in Settings or browser settings. Turning notifications off does not affect other features.</li>
+  <li><strong>Legal obligations and claims</strong> — legal obligation or legitimate interests where applicable.</li>
+</ul>
+<p>We do not carry out automated decision-making or profiling, we do not run advertising, and we do not sell personal data.</p>
+
+<h2>4. Who we share it with</h2>
+<p>We use service providers that process data on our behalf under data-processing terms:</p>
+<ul>
+  <li><strong>Supabase</strong> — database, authentication, realtime, and edge functions; EU region.</li>
+  <li><strong>Cloudflare</strong> — static hosting, CDN, and DNS for the app and landing site.</li>
+  <li><strong>Resend</strong> — email delivery for sign-in codes and the inbox for <a href="mailto:info@getplateia.com">info@getplateia.com</a>.</li>
+  <li><strong>Mapbox</strong> — geocoding when you search for or resolve an area; requests are area-level search queries, not device GPS.</li>
+  <li><strong>Browser push services</strong> — your browser’s push infrastructure delivers notifications if you enable them.</li>
+</ul>
+<p>Landing fonts are self-hosted, so no third-party font request is made. We may disclose information if required by law or necessary to protect the rights, safety, and security of users or Plateia. We do not sell, rent, or share personal data for advertising.</p>
+
+<h2>5. International transfers</h2>
+<p>Some providers may process data inside or outside the EU/EEA (for example, in the United States). Where data is transferred outside the EU/EEA, we rely on an adequacy decision or standard contractual clauses and additional safeguards where required. Contact us if you want more information about the safeguards used.</p>
+
+<h2>6. How long we keep it</h2>
+<ul>
+  <li><strong>Account, profile, posts, swipes, blocks, and push subscriptions:</strong> until you delete your account or the content is removed through moderation. Posts may expire or close but remain stored until account deletion or moderation removal.</li>
+  <li><strong>Chats and messages:</strong> until account deletion or moderation removal. Deleting your account removes your profile, posts, chats, and messages linked to that account.</li>
+  <li><strong>Reports and moderation/safety records:</strong> kept as long as needed to handle the report, maintain safety, and meet legal needs. Linked records are deleted when the underlying content or reporter account is deleted, unless we must keep information for legal reasons.</li>
+  <li><strong>Emails sent to info@getplateia.com:</strong> kept as long as needed to handle your request and stored in Resend; you can ask us to delete them.</li>
+  <li><strong>Provider logs and backups:</strong> kept according to each provider’s retention schedule and overwritten or deleted under that schedule; not used for other purposes.</li>
+  <li><strong>Inactive push subscriptions</strong> are pruned automatically.</li>
+</ul>
+
+<h2>7. Your rights</h2>
+<p>You have the right to access, rectify, erase, restrict, or object to processing of your personal data, to receive it in a portable format, and to withdraw consent at any time where processing relies on consent. You can complain to the Hellenic Data Protection Authority (HDPA, <a href="https://www.dpa.gr" target="_blank" rel="noopener noreferrer">www.dpa.gr</a>) or your local supervisory authority.</p>
+<p>You can delete your account directly in <strong>Settings → Delete my account</strong>. For other requests, email <a href="mailto:info@getplateia.com">info@getplateia.com</a>. We may need to verify your identity first and will respond within one month; for complex requests we may extend that period by up to two months and will tell you.</p>
+
+<h2>8. Cookies and browser storage</h2>
+<p>We do not use analytics, advertising cookies, or third-party tracking. Because there are no non-essential cookies, there is no cookie banner. We use browser localStorage for strictly necessary or functional state: your sign-in session and tokens, a pending sign-in email between code steps, interface language, NSFW and help/install-prompt preferences, and onboarding flags. A service worker caches the app shell and assets so the PWA can work offline. This storage is not used to track you; clearing it may sign you out or reset preferences.</p>
+<p>Our hosting and infrastructure providers may process technical logs such as IP addresses for security and delivery, as described above.</p>
+
+<h2>9. Age</h2>
+<p>Plateia is for people aged 18 or over and is not directed to children. If you believe someone under 18 uses the Service, contact us and we will delete the account.</p>
+
+<h2>10. Security</h2>
+<p>We use HTTPS, row-level access controls, restricted database permissions, and least-privilege access. No method of transmission or storage is completely secure; if you believe your account or data is compromised, contact us.</p>
+
+<h2>11. Changes</h2>
+<p>We may update this policy as the beta develops. We will post the updated version here and change the effective date. Where required, we will give additional notice or ask for consent.</p>
+
+<h2>12. Contact</h2>
+<p>Email <a href="mailto:info@getplateia.com">info@getplateia.com</a> for privacy questions, rights requests, or abuse reports.</p>
+{% endblock %}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="{{ locale }}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ pageTitle }}</title>
+    <meta name="description" content="{{ metaDescription }}" />
+    <meta name="theme-color" content="#0f766e" />
+    <meta property="og:title" content="{{ pageTitle }}" />
+    <meta property="og:description" content="{{ metaDescription }}" />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="{{ canonicalUrl }}" />
+    {% for alt in alternates %}<link rel="alternate" hreflang="{{ alt.hreflang }}" href="{{ alt.href }}" />
+    {% endfor %}
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      document.documentElement.classList.add('js');
+    </script>
+    <script src="/script.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{{ t('skip') }}</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="{{ localeHome }}" aria-label="{{ t('brandHomeAria') }}">
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#0f766e" />
+            <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
+            <circle cx="42" cy="22" r="4.5" fill="#f1b94b" />
+          </svg>
+          <span class="brand-text">
+            <span class="brand-name">Plateia</span>
+            <span class="brand-tag">{{ t('brandTagline') }}</span>
+          </span>
+        </a>
+
+        <nav class="site-nav" aria-label="{{ t('navPrimaryAria') }}">
+          <a href="{{ localeHome }}">{{ t('legal.backHome') }}</a>
+        </nav>
+        <nav class="lang-switch" aria-label="{{ t('languageSwitcherAria') }}">
+          {% for link in languageLinks %}<a href="{{ link.href }}" lang="{{ link.code }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
+        </nav>
+
+        <a class="btn btn--sm btn--primary header-cta" href="https://app.getplateia.com">
+          {{ t('openApp') }}
+        </a>
+      </div>
+    </header>
+
+    <main id="main" class="legal-page">
+      <div class="container legal-shell">
+        <header class="legal-head">
+          <p class="eyebrow">Plateia · {{ t('brandTagline') }}</p>
+          <h1 class="legal-title">{{ heading }}</h1>
+          <p class="legal-meta">
+            {{ t('legal.effectiveDate') }} ·
+            <a href="mailto:info@getplateia.com">info@getplateia.com</a>
+          </p>
+        </header>
+
+        <article class="legal-body">
+          {% block content %}{% endblock %}
+        </article>
+      </div>
+    </main>
+
+    <footer class="site-footer site-footer--legal">
+      <div class="container">
+        <div class="legal-footer-top">
+          <a class="brand brand--footer" href="{{ localeHome }}" aria-label="{{ t('footer.brandAria') }}">
+            <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+              <rect width="64" height="64" rx="16" fill="#0f766e" />
+              <rect x="15" y="15" width="34" height="34" rx="9" fill="#fbf8f0" />
+              <circle cx="42" cy="22" r="4.5" fill="#f1b94b" />
+            </svg>
+            <span class="brand-name">Plateia</span>
+          </a>
+
+          <nav class="legal-footer-links" aria-label="{{ t('footer.legalAria') }}">
+            <a
+              href="{{ legalLinks.privacy }}"
+              {% if document === 'privacy' %}aria-current="page"{% endif %}
+            >
+              {{ t('footer.privacy') }}
+            </a>
+            <a
+              href="{{ legalLinks.terms }}"
+              {% if document === 'terms' %}aria-current="page"{% endif %}
+            >
+              {{ t('footer.terms') }}
+            </a>
+            <a href="mailto:info@getplateia.com">{{ t('footer.contact') }}</a>
+          </nav>
+        </div>
+
+        <div class="footer-bottom">
+          <p>{{ t('footer.copyright') }}</p>
+          <p>{{ t('footer.madeBy') }}</p>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
