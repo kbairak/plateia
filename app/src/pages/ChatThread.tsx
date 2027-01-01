@@ -8,6 +8,7 @@ import { chatsUserPath } from '../lib/domain/chats';
 import { useAuth } from '../app/AuthProvider';
 import { Banner, Button, Sheet, Splash } from '../components/ui';
 import { GroupSheet } from '../components/GroupSheet';
+import { ReportSheet, type ReportTarget } from '../components/ReportSheet';
 
 export default function ChatThread() {
   const { t } = useTranslation();
@@ -33,6 +34,8 @@ export default function ChatThread() {
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
   const [blockError, setBlockError] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -390,7 +393,7 @@ export default function ChatThread() {
           return (
             <div
               key={message.id}
-              className={`flex max-w-[80%] flex-col ${mine ? 'ml-auto items-end' : 'items-start'}`}
+              className={`flex max-w-[85%] flex-col ${mine ? 'ml-auto items-end' : 'items-start'}`}
             >
               {senderHandle && (
                 <div className="mb-0.5 px-1 text-[11px] font-bold text-slate-500">
@@ -415,12 +418,25 @@ export default function ChatThread() {
                   )}
                 </div>
               )}
-              <div
-                className={`max-w-full break-words rounded-2xl border px-3 py-2 text-[15px] ${
-                  mine ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white'
-                }`}
-              >
-                {message.body}
+              <div className="flex min-w-0 items-end gap-1.5">
+                <div
+                  className={`min-w-0 break-words rounded-2xl border px-3 py-2 text-[15px] ${
+                    mine ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  {message.body}
+                </div>
+                {!mine && (
+                  <button
+                    type="button"
+                    aria-label={t('report.action')}
+                    title={t('report.action')}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-lg leading-none text-slate-400 shadow-sm transition hover:text-teal-700 active:scale-95"
+                    onClick={() => setReportTarget({ kind: 'message', messageId: message.id })}
+                  >
+                    <span aria-hidden="true">⋯</span>
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -429,6 +445,7 @@ export default function ChatThread() {
       </div>
 
       {error && <div className="px-4 pb-2"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
+      {notice && <div className="px-4 pb-2"><Banner kind="info" onClose={() => setNotice(null)}>{notice}</Banner></div>}
 
       {isLeft ? (
         <div className="flex items-center gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -544,6 +561,13 @@ export default function ChatThread() {
           </Button>
         </div>
       </Sheet>
+
+      <ReportSheet
+        open={reportTarget !== null}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onReported={() => setNotice(t('report.success'))}
+      />
 
       <Sheet
         open={leaveOpen}

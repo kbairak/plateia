@@ -320,5 +320,22 @@
   "chatThread.reopenError": "Could not reopen the chat. Try again.",
   "chatThread.closedComposer": "Chat closed",
   "chatThread.youClosedComposer": "You closed this chat",
-  "chatThread.bothClosedComposer": "Both people must reopen this chat"
+  "chatThread.bothClosedComposer": "Both people must reopen this chat",
+  "report.action": "Report",
+  "report.titlePost": "Report post",
+  "report.titleMessage": "Report message",
+  "report.reasonHeading": "Why are you reporting this?",
+  "report.detailsLabel": "Details (optional)",
+  "report.detailsPlaceholder": "Add anything useful for moderators",
+  "report.submit": "Submit report",
+  "report.success": "Report sent. Thanks.",
+  "report.errorUnavailable": "This content is no longer available.",
+  "report.errorSubmit": "Could not send report. Try again.",
+  "report.reason.spam": "Spam",
+  "report.reason.harassment": "Harassment or abuse",
+  "report.reason.hate": "Hate",
+  "report.reason.violence": "Violence or threats",
+  "report.reason.sexualPost": "Unmarked NSFW",
+  "report.reason.sexualMessage": "Sexual content",
+  "report.reason.other": "Other"
 }

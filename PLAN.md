@@ -1,549 +1,391 @@
-# Plan: Leaving and Closing Chats
+# Plan: Reporting Posts and Messages
 
 ## Assumptions
 
-- **Builds on current working tree:** `app/supabase/migrations/0007_soft_thread_participants.sql`
-  is already present/applied locally and adds `thread_participants.left_at`. Do not re-add
-  `left_at`; add new state in the next migration.
+- **Migration name:** create `app/supabase/migrations/0010_reports.sql` after current latest
+  `0009_leave_close_reads.sql`.
 
-- **Exact state columns:** add `threads.closed_at timestamptz` for group close state;
-  `thread_participants.closed_at timestamptz` for direct per-member close flags;
-  `thread_participants.left_reason text` with values `'left'` (voluntary) and `'removed'`
-  (originator removal). Legacy `left_at IS NOT NULL` rows are backfilled to `'removed'`. Enforce
-  consistency: active rows have both `left_at`/`left_reason` NULL; inactive rows have both
-  non-null.
+- **Exact reason codes:** `spam`, `harassment`, `hate`, `violence`, `sexual_content`, `other`.
+  Shared across post and message reports; `sexual_content` is UI-labeled **Unmarked NSFW** for
+  posts and **Sexual content** for messages; posts with `posts.nsfw = true` reject `sexual_content`
+  with `invalid_reason`.
 
-- **RPC names/errors:** `rejoin_group(p_thread_id uuid)`, `close_thread(p_thread_id uuid)`,
-  `reopen_thread(p_thread_id uuid)`; existing `leave_group(p_thread_id uuid)` is extended.
-  - Owner leave: existing `owner_cannot_leave` (`22023`).
+- **Exact schema names:** `public.report_cycles` (`id`, `post_id`, `message_id`, `opened_at`,
+  `closed_at`) and `public.reports` (`id`, `cycle_id`, `reporter_id`, `reason_code`, `details`,
+  `created_at`). `report_cycles` has exactly-one-target check (`post_id` vs `message_id`), both FKs
+  `ON DELETE CASCADE`; partial unique indexes enforce one open cycle per target. `reports` has
+  unique `(cycle_id, reporter_id)`, reason `CHECK`, details length
+  `CHECK (details IS NULL OR char_length(details) <= 500)`, cycle/reporter FKs `ON DELETE CASCADE`.
 
-  - Non-owner group close/reopen, removed/non-participant self-rejoin, removed reads: `forbidden`
-    (`42501`).
+- **Exact RPCs:** `report_post(p_post_id uuid, p_reason_code text, p_details text)` and
+  `report_message(p_message_id uuid, p_reason_code text, p_details text)`, both return `void`.
+  Errors: auth `not_authenticated` (`28000`), bad reason `invalid_reason` (`22023`), details too
+  long `invalid_details` (`22023`), post guards `post_unavailable` (`P0001`), message guards
+  `message_unavailable` (`P0001`). Details are trimmed, empty becomes NULL. Duplicate
+  reporter/cycle is an idempotent success that preserves the original reason/details.
 
-  - Voluntary-left owner add/re-add: `member_left` (`22023`).
+- **Cycle behavior:** find/create the target's open cycle (`closed_at IS NULL`), then insert report
+  with `ON CONFLICT (cycle_id, reporter_id) DO NOTHING`. No cycle-close RPC/UI ships; tests
+  simulate future moderation by `UPDATE report_cycles SET closed_at = now()` directly as postgres.
+  An open cycle with zero reports after reporter deletion is inert and allowed.
 
-  - Blocked self-rejoin: `rejoin_blocked` (`P0001`), generic; never reveal block direction.
+- **Eligibility implementation:** post checks use `posts.author_id`, `status = 'open'`,
+  `expires_at > now()`, and `NOT _is_blocked_pair(auth.uid(), author_id)`. Message checks load
+  `messages` joined to thread and require `NOT reporter=sender` and
+  `_is_message_visible_to(auth.uid(), thread_id, created_at)` (covers active, voluntary-left frozen
+  cutoff, removed denial, originator block freeze; closed chats remain readable).
 
-  - Unknown thread: existing `thread_not_found` (`P0002`).
+- **Details max:** 500 chars in DB and UI `maxLength=500`; optional empty normalized to NULL.
 
-- **Idempotency:** leave on already voluntary-left is a no-op success; rejoin on active is a no-op
-  success; close/reopen on already-target state is a no-op success. Removed users can never
-  self-rejoin/leave-return; owner leave always rejected.
+- **UI placement:** Report actions on `PostList` cards, Deck card view action row, Interested
+  cards, and non-own `ChatThread` message rows. Shared `ReportSheet` handles form, API call, and
+  success callback; parent screens show brief info feedback without mutating target lists.
 
-- **Left-view member snapshot:** for a `my_status = 'left'` viewer, `get_thread` returns `members`
-  and `member_count` as members active at the viewer's `left_at` cutoff using
-  `joined_at <= viewer_left_at AND (left_at IS NULL OR left_at > viewer_left_at)`. Active viewers
-  continue to see active members only.
-
-- **Historical sender handles:** `get_thread` adds `participant_handles jsonb` mapping every
-  participant row (active/left/removed) user id to profile handle, so ChatThread can render
-  historical senders by handle instead of anonymous.
-
-- **Left-thread list inclusion:** voluntary-left group threads remain in `get_my_threads` even if
-  they have no visible messages; removed threads remain excluded. `p_user_id` chat filtering
-  matches any participant row for history continuity.
-
-- **`mark_thread_read`:** active member updates read mark; voluntary-left returns no-op success;
-  removed/non-member forbidden.
-
-- **Read/write split:** `_is_thread_member` stays active-only for send/membership/mutation checks.
-  Reads use `_can_read_thread` / `_is_message_visible_to` with voluntary-left frozen cutoff. Active
-  block freeze remains applied to visible history.
-
-- **API append-only fields:** append fields to existing RPC return shapes; existing clients/tests
-  may need updating only for expected new behavior.
-
-- **UI priority:** left state hides/replaces composer with Rejoin. Otherwise composer disabled for
-  `composer_blocked || chat_closed`; existing block placeholder copy takes precedence over
-  closed-state copy when both apply.
+- **No existing read APIs:** this phase adds no report listing/read RPC/UI; reports/cycles are
+  server-only tables with clients having no table privileges.
 
 ## Codebase Context
 
-- Working tree has uncommitted `0007_soft_thread_participants.sql` + tests. It adds `left_at`,
-  filters all active queries/RLS, and makes `leave_group`/`sync_post_group_members` soft-delete;
-  this plan extends those semantics so **voluntary left** rows are readable/frozen and **removed**
-  rows stay inactive.
+- Reporting is greenfield: no report/moderation tables now (`0001_init.sql` comment notes no
+  moderation/report/block surface). Current migrations end at `0009_leave_close_reads.sql`.
 
-- Latest definitions to modify are in `0007_soft_thread_participants.sql` and `0006_blocks.sql`:
-  `_is_thread_member`, `_is_message_visible_to`, `_can_send_message`, `_unread_thread_count_for`,
-  `_can_read_message` (wrapper), `get_thread`, `get_my_threads`, `leave_group`,
-  `get_post_group_candidates`, `sync_post_group_members`, `add_peer_to_post_group`,
-  `ensure_post_group`, `start_chat`, `mark_thread_read`, `tg_notify_message_push`.
+- Existing server patterns to follow: `SECURITY DEFINER`, pinned
+  `SET search_path = public, extensions, pg_temp`, `auth.uid()` checks,
+  `REVOKE ALL ... FROM public, anon` + `GRANT EXECUTE ... TO authenticated`; table grants revoked
+  from `authenticated` for server-only tables (`blocks`, `thread_participants`,
+  `push_subscriptions`).
 
-- App entry points: `app/src/pages/ChatThread.tsx` (leave/block/group controls, composer, message
-  sender lookup), `app/src/pages/Chats.tsx` (list/left/closed markers), `app/src/lib/api.ts`,
-  `app/src/lib/types.ts`, i18n `en.json`/`el.json`, `GroupSheet.tsx` (candidates server-driven).
+- Current message visibility helper `_is_message_visible_to(p_user,p_thread,p_created_at)` in
+  `0008_leave_close_chats.sql` is the authority for message read eligibility; use it instead of
+  duplicating block/left/removed rules.
 
-- Existing blocks rules must stay intact: `_is_blocked_pair` either direction hides posts/direct
-  and rejects group add/rejoin when originator/candidate blocked; originator block freezes/mutes
-  active group targets; non-originator blocks do not restrict group behavior.
+- Post visibility model: deck/interested filter `_is_blocked_pair`, open status, expiry, and own
+  author; report guard should mirror this with generic `post_unavailable`.
 
-- Tests: `014_group_chats.sql` and `018_soft_thread_participants.sql` currently assert old
-  leave-loses-access behavior and must be updated. Playwright `group-chat.spec.ts` asserts Bob's
-  left group disappears and must be updated. `017_blocks.sql` must remain green.
+- UI building blocks: `Chip`/`Button`/`Sheet`/`TextArea`/`Banner` in `app/src/components/ui.tsx`;
+  Deck has `PostList.tsx` + `SwipeCard.tsx`; Interested and ChatThread have local error banners;
+  `Deck.tsx` has toast state; i18n en/el + noHardcodedText test.
 
-- SQL style: SECURITY DEFINER + pinned search_path, explicit revoke/grant, `make fmt-sql`, pgTAP
-  fixtures seeded author `111...`/viewer `222...`.
+- Tests follow pgTAP fixtures (`111...` author, `222...` viewer) and Playwright local-only flows
+  (`createConfirmedUser`, `signIn`, `completeOnboarding`); latest DB tests are 019.
+
+- Working tree has uncommitted design/docs from prior work; do not disturb unrelated files.
 
 ## Phases
 
-### Phase 1 — Migration 0008: membership states, RLS, mutations
+### Phase 1 — Database report storage and submission RPCs
 
-> Prerequisite: existing `0007_soft_thread_participants.sql` in working tree. Create
-> `app/supabase/migrations/0008_leave_close_chats.sql`.
+> Prerequisite: current `0009_leave_close_reads.sql` applied.
 
-1. **Schema changes in `0008_leave_close_chats.sql`:**
-   - `ALTER TABLE public.threads ADD COLUMN IF NOT EXISTS closed_at timestamptz;`
+Create `app/supabase/migrations/0010_reports.sql`:
 
-   - `ALTER TABLE public.thread_participants ADD COLUMN IF NOT EXISTS left_reason text;`
+1. **Create `public.report_cycles`:**
+   - `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`
 
-   - `ALTER TABLE public.thread_participants ADD COLUMN IF NOT EXISTS closed_at timestamptz;`
+   - `post_id uuid REFERENCES public.posts(id) ON DELETE CASCADE`
 
-   - Backfill legacy rows:
-     `UPDATE public.thread_participants SET left_reason = 'removed' WHERE left_at IS NOT NULL AND left_reason IS NULL;`
+   - `message_id uuid REFERENCES public.messages(id) ON DELETE CASCADE`
 
-   - Add checks (drop/recreate if needed):
-     `left_reason IN ('left','removed') OR left_reason IS NULL`;
-     `(left_at IS NULL AND left_reason IS NULL) OR (left_at IS NOT NULL AND left_reason IS NOT NULL)`.
+   - `opened_at timestamptz NOT NULL DEFAULT now()`
 
-   - Add partial active/left lookup indexes if needed; existing active indexes cover active reads.
+   - `closed_at timestamptz`
 
-2. **Read helpers + RLS (`0008`):**
-   - Add `public._can_read_thread(p_thread_id uuid) RETURNS boolean STABLE SECURITY DEFINER` with
-     pinned search_path: true iff caller has a `thread_participants` row with
-     `left_at IS NULL OR left_reason = 'left'`. Revoke public/anon; grant execute to authenticated
-     (threads RLS calls it).
+   - `CONSTRAINT report_cycles_one_target CHECK ((post_id IS NOT NULL) <> (message_id IS NOT NULL))`
 
-   - Replace `threads_select_member` policy to `USING (public._can_read_thread(id))`.
+   - Partial unique indexes:
+     - `report_cycles_one_open_post ON public.report_cycles(post_id) WHERE closed_at IS NULL AND post_id IS NOT NULL`
 
-   - Update `_is_message_visible_to(p_user,p_thread,p_created_at)`:
-     - membership condition becomes participant row where
-       `left_at IS NULL OR (left_reason = 'left' AND p_created_at <= left_at)`;
+     - `report_cycles_one_open_message ON public.report_cycles(message_id) WHERE closed_at IS NULL AND message_id IS NOT NULL`
 
-     - keep originator active-block freeze
-       (`ACTIVE block performer = owner target=p_user AND p_created_at > started_at` => hidden);
-       removed rows (`left_reason='removed'`) hidden.
+   - Indexes for lookup covered by unique partial indexes; optionally index `post_id`/`message_id`
+     for closed cycles.
 
-   - Update `_can_send_message(p_thread_id)`:
-     - require active participant (`left_at IS NULL`);
+2. **Create `public.reports`:**
+   - `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`
 
-     - reject if direct and any direct participant has `closed_at IS NOT NULL`;
+   - `cycle_id uuid NOT NULL REFERENCES public.report_cycles(id) ON DELETE CASCADE`
 
-     - reject if group and `threads.closed_at IS NOT NULL`;
+   - `reporter_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`
 
-     - keep existing direct block either-direction and group owner-block checks.
+   - `reason_code text NOT NULL CHECK (reason_code IN ('spam','harassment','hate','violence','sexual_content','other'))`
 
-   - Keep `messages_select_member` => `_can_read_message` and `messages_insert_member` =>
-     `_can_send_message`.
+   - `details text CHECK (details IS NULL OR char_length(details) <= 500)`
 
-   - Update `mark_thread_read`: active updates `last_read_at`; voluntary-left no-op success;
-     removed/non-member raises `forbidden`.
+   - `created_at timestamptz NOT NULL DEFAULT now()`
 
-3. **Mutation RPCs (`0008`):**
-   - Replace `leave_group(p_thread_id uuid)`:
-     - auth; thread group exists else `thread_not_found`.
+   - `UNIQUE (cycle_id, reporter_id)`
 
-     - Load caller participant row (`role, left_at, left_reason`).
+3. **Server-only access:** enable RLS on both tables;
+   `REVOKE ALL ON TABLE ... FROM public, anon, authenticated`; no policies (SECURITY DEFINER RPCs
+   bypass RLS). Ensure no direct client select/insert/update/delete privileges.
 
-     - If row missing or `left_reason='removed'`: `forbidden`.
+4. **Add `report_post(p_post_id uuid, p_reason_code text, p_details text)`** (plpgsql, SECURITY
+   DEFINER, pinned search_path):
+   - require auth; validate reason in six codes; trim details; if length >500 raise
+     `invalid_details`; null/empty -> NULL.
 
-     - If active owner: `owner_cannot_leave`.
+   - fetch post; if missing, `post.status <> 'open'`, `post.expires_at <= now()`,
+     `post.author_id = auth.uid()`, or `_is_blocked_pair(auth.uid(), post.author_id)` -> raise
+     `post_unavailable`.
 
-     - If active non-owner: `UPDATE ... SET left_at = now(), left_reason = 'left'`.
+   - if `p_reason_code = 'sexual_content' AND post.nsfw` -> raise `invalid_reason`.
 
-     - If already voluntary left: no-op success.
+   - find open cycle for `post_id`; if absent, insert `report_cycles(post_id)`; handle concurrent
+     creation by partial unique conflict (catch `unique_violation` and select existing open cycle,
+     or `INSERT ... ON CONFLICT` partial inference then select).
 
-   - Add `rejoin_group(p_thread_id uuid)`:
-     - auth; thread group exists else `thread_not_found`.
+   - insert report into `reports` with `ON CONFLICT (cycle_id, reporter_id) DO NOTHING`; idempotent
+     success, original row unchanged.
 
-     - Load caller row; active => no-op success; missing/removed => `forbidden`.
+5. **Add `report_message(p_message_id uuid, p_reason_code text, p_details text)`**:
+   - same auth/reason/details validation.
 
-     - Load active owner participant; if `_is_blocked_pair(auth.uid(), owner_id)` raise
-       `rejoin_blocked` (`P0001`).
+   - fetch message + thread info; if missing, `sender_id = auth.uid()`, or
+     `NOT _is_message_visible_to(auth.uid(), m.thread_id, m.created_at)` -> raise
+     `message_unavailable` (generic, no target details).
 
-     - Do not check post status or thread closed state.
+   - find/create open cycle for `message_id` using same partial-index-safe pattern; insert report
+     with `ON CONFLICT (cycle_id, reporter_id) DO NOTHING`.
 
-     - `UPDATE ... SET left_at = NULL, left_reason = NULL, joined_at = now() WHERE thread_id=p_thread_id AND user_id=auth.uid() AND left_reason='left'`;
-       preserve `last_read_at` so missed messages can surface unread after rejoin.
+6. **Privileges:** revoke execute from public/anon; grant execute to authenticated on both RPCs.
+   Verify table privileges remain revoked.
 
-   - Add `close_thread(p_thread_id uuid)`:
-     - auth; load thread else `thread_not_found`.
+### Phase 2 — App API/types/domain/i18n + shared ReportSheet
 
-     - Direct: caller active participant else `forbidden`; set caller
-       `closed_at = COALESCE(closed_at, now())`.
+> Prerequisite: Phase 1 complete.
 
-     - Group: caller active owner (`role='owner' AND left_at IS NULL`) else `forbidden`; set
-       `threads.closed_at = COALESCE(closed_at, now())`.
+1. **Types/API/domain:**
+   - In `app/src/lib/types.ts`: add exported
+     `ReportReasonCode = 'spam' | 'harassment' | 'hate' | 'violence' | 'sexual_content' | 'other'`.
 
-   - Add `reopen_thread(p_thread_id uuid)`:
-     - Direct: caller active participant else `forbidden`; clear only caller's `closed_at = NULL`.
+   - Create `app/src/lib/domain/reports.ts`:
+     - ordered `REPORT_REASON_CODES` with all six codes;
 
-     - Group: caller active owner else `forbidden`; clear `threads.closed_at = NULL`.
+     - `reportReasonLabelKey(code, kind: 'post' | 'message')`: returns `report.reason.sexualPost`
+       for `sexual_content` on posts and `report.reason.sexualMessage` on messages, otherwise
+       `report.reason.<code>`;
 
-   - Revoke/grant all new/changed functions following existing patterns (`authenticated` only;
-     internal helpers revoked). `_can_read_thread` must be executable by authenticated because
-     policy invokes it.
+     - `allowedReportReasons(kind, nsfw)` omits `sexual_content` for `kind='post' && nsfw`;
 
-### Phase 2 — Migration 0009: thread/list/group read paths and guards
+     - `REPORT_DETAILS_MAX = 500`; `normalizeReportDetails(details)` trims and returns null for
+       empty/whitespace; maybe validate length helper.
 
-> Prerequisite: Phase 1 complete. Create `app/supabase/migrations/0009_leave_close_reads.sql`.
+   - Add `app/src/lib/domain/reports.test.ts` unit tests for reason filtering/labels/details
+     normalization.
 
-1. **Replace `get_thread(p_thread_id uuid)`** (`DROP FUNCTION IF EXISTS public.get_thread(uuid)`
-   first; recreate with appended columns):
-   `... existing columns ..., my_status text, chat_closed boolean, you_closed boolean, other_closed boolean, participant_handles jsonb`.
-   - Authorize caller with `_can_read_thread`; else `forbidden`.
+   - In `app/src/lib/api.ts`: add
+     `reportPost: (postId, reasonCode, details) => rpc<void>('report_post', { p_post_id, p_reason_code, p_details })`
+     and analogous `reportMessage` using `report_message`. No notification events or report read
+     APIs.
 
-   - `my_status = 'left'` iff caller row has `left_reason='left'`; otherwise `'active'`.
+2. **i18n (`en.json` + `el.json`, natural Greek; run `npm run i18n:validate`):**
+   - `report.action` ("Report"), `report.titlePost` ("Report post"), `report.titleMessage` ("Report
+     message"), `report.reasonHeading`, `report.detailsLabel`, `report.detailsPlaceholder`,
+     `report.submit` ("Submit report"), `report.success` ("Report sent. Thanks."),
+     `report.errorUnavailable` ("This content is no longer available."), `report.errorSubmit`
+     ("Could not send report. Try again.").
 
-   - Group:
-     - `chat_closed = threads.closed_at IS NOT NULL`; `you_closed=false`, `other_closed=false`.
+   - Reason labels: `report.reason.spam`, `report.reason.harassment`, `report.reason.hate`,
+     `report.reason.violence`, `report.reason.sexualPost` ("Unmarked NSFW"),
+     `report.reason.sexualMessage` ("Sexual content"), `report.reason.other`.
 
-     - `members`/`member_count`: active viewer => active members only (current); left viewer =>
-       snapshot rows where
-       `joined_at <= viewer.left_at AND (left_at IS NULL OR left_at > viewer.left_at)`, joined
-       profiles, role/blocked fields preserved.
+   - Use existing `common.cancel`.
 
-     - `is_owner`: caller is active owner.
+3. **Create `app/src/components/ReportSheet.tsx`:**
+   - Props: `open`,
+     `target: { kind: 'post'; postId: string; nsfw: boolean } | { kind: 'message'; messageId: string } | null`,
+     `onClose`, `onReported: () => void`.
 
-   - Direct:
-     - `my_status='active'`; `you_closed = caller.closed_at IS NOT NULL`;
-       `other_closed = other active participant.closed_at IS NOT NULL`;
-       `chat_closed = you_closed OR other_closed`.
+   - Reset reason/details/error/busy when opened/target changes.
 
-     - existing `other_handle/other_user_id` reveal, block fields, `can_add_to_group` preserved.
+   - Render `Sheet` with title by target kind; required reason buttons/chips (`aria-pressed` or
+     radio semantics), using `allowedReportReasons(target.kind, target.nsfw)` and labels via
+     `reportReasonLabelKey`; optional `TextArea` with `maxLength={REPORT_DETAILS_MAX}`; Submit
+     disabled without reason/busy; Cancel via `common.cancel`.
 
-   - `participant_handles`: JSON object from all `thread_participants` rows in this thread joined
-     to profiles (`user_id -> handle`, fallback `'someone'`); includes left/removed historical
-     senders.
+   - Submit calls `api.reportPost` or `api.reportMessage` with normalized details; on success
+     close/reset and call `onReported()`; on error show generic inline `Banner` error (map
+     `post_unavailable`/`message_unavailable` to unavailable copy, otherwise submit error); no
+     optimistic target changes.
 
-   - `can_add_to_group`: false if blocked pair OR peer has a voluntary-left row in this post's
-     group thread (`left_reason='left'`); removed peers can still be re-added.
+   - Ensure keyboard/screen-reader accessible category controls and labels.
 
-   - Preserve `post_unavailable`/`post_excerpt`, block display fields, `composer_blocked`,
-     `outgoing_block_active`, `incoming_blocker_handle` logic; UI handles left/closed separately.
+### Phase 3A — Deck and Interested post report actions
 
-   - Reapply revoke/grant for `get_thread(uuid)`.
+> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3B.
 
-2. **Replace `get_my_threads(...)`**
-   (`DROP FUNCTION IF EXISTS public.get_my_threads(integer,text,text,uuid,uuid)` first; recreate
-   with appended `my_status text, chat_closed boolean` before `row_cursor`).
-   - Viewer membership selection: participant rows where user matches and
-     `left_at IS NULL OR left_reason = 'left'`; removed excluded.
+1. **`app/src/pages/Deck.tsx`:**
+   - Add `reportTarget` state; open ReportSheet from post cards.
 
-   - Compute per-thread frozen cutoff = min non-null of viewer `left_at` (if left) and active
-     originator block `started_at` (existing block freeze); active viewer uses block cutoff as
-     today.
+   - In cards view, add a subtle `Report` action for current top post (ghost/small text button in
+     action row below skip/interested; do not trigger swipe).
 
-   - Include active threads as today; include voluntary-left group threads even without visible
-     messages.
+   - Pass `onReport` to `PostList`; onReported set existing `toast` to `t('report.success')` and
+     clear `undoPost`; render `<ReportSheet ... />`; reporting does not remove post from deck or
+     alter swipes.
 
-   - `last_body`, `last_msg_at`, `last_at`, ordering/sort cursor, `unread`: use only messages
-     visible under cutoff; force `unread = false` for `my_status='left'`.
+2. **`app/src/components/deck/PostList.tsx`:**
+   - Add `onReport: (post: PostCard) => void` prop; render subtle Report ghost button in card
+     action row; pass post to callback.
 
-   - `member_count`: active count for active viewer; snapshot count at viewer `left_at` for left
-     viewer. `members` not in summary.
+3. **`app/src/pages/Interested.tsx`:**
+   - Add `reportTarget` state and subtle Report action in each card action row (alongside chat/
+     discard).
 
-   - `post_excerpt`/`post_unavailable` keep block-author hiding; `other_handle/other_user_id`
-     direct reveal and `other_blocked` direct outgoing block unchanged.
+   - Render ReportSheet; onReported show brief info Banner/toast (e.g. local `notice` state with
+     `Banner kind="info"`, dismissible) without removing/changing the shortlist row; keep existing
+     error banner.
 
-   - `my_status`;
-     `chat_closed = group threads.closed_at IS NOT NULL OR direct any participant closed_at IS NOT NULL`.
+### Phase 3B — ChatThread message report actions
 
-   - `p_user_id` filter: match any `thread_participants` row for that user (active/left/removed) so
-     historical handle filtering still finds threads.
+> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3A.
 
-   - Reapply revoke/grant.
+1. **`app/src/pages/ChatThread.tsx`:**
+   - Add `reportTarget`/report sheet state and brief success feedback (local `notice` Banner or
+     equivalent).
 
-3. **Update group candidate/add/sync paths:**
-   - `get_post_group_candidates`: omit candidates with a voluntary-left row in the existing post
-     group (`left_reason='left'`); keep removed candidates visible as `in_group=false` so owner can
-     re-add; keep active membership/in-group and blocked logic. Return shape unchanged.
+   - On each rendered message where `!mine` (visible non-own message), render a subtle Report
+     action associated with that message id; do not render for own messages or when no message row.
+     Use accessible button label/copy; keep existing sender handle/link, blocked label, and
+     historical handle rendering intact.
 
-   - `sync_post_group_members`:
-     - preload active targets and any left row reasons for the group;
+   - Reporting opens `ReportSheet` with `{ kind: 'message', messageId: message.id }`.
 
-     - reject any requested target with voluntary-left row with `member_left` (`22023`);
+   - On success show `t('report.success')` without modifying messages/thread state; no auto-block,
+     leave, close, or mark read changes.
 
-     - existing active members keep current behavior; removed rows remain eligible for re-add
-       (subject to direct eligibility and blocked-pair check);
+### Phase 4 — Tests and verification
 
-     - removal path sets `left_at=now(), left_reason='removed'` only where `left_at IS NULL` (do
-       not overwrite voluntary-left state);
+> Prerequisite: Phase 1 for DB tests; Phase 2/3 for app/e2e tests.
 
-     - revive insert clears `left_at=NULL, left_reason=NULL, joined_at=now(), last_read_at=NULL`
-       only when conflicting row has `left_at IS NOT NULL`.
+1. **Add `app/supabase/tests/020_reports.sql`** (pgTAP, transaction rollback, setup extra user as
+   needed; use `SET LOCAL ROLE authenticated` for direct RPC/table privilege checks). Cover:
+   - table privileges: authenticated cannot select/insert `report_cycles`/`reports`; authenticated
+     can execute report RPCs; anon cannot.
 
-   - `add_peer_to_post_group`: reject voluntary-left peer in existing group with `member_left`;
-     revive removed row clearing both `left_at` and `left_reason`; clear `left_reason` on owner
-     revive. Keep block check.
+   - post report validation: unauthenticated rejected; invalid reason/details >500 rejected;
+     details trim/empty -> NULL; own post, closed/expired post, blocked pair, hidden/unknown post
+     rejected as `post_unavailable`; `sexual_content` on NSFW post rejected `invalid_reason`;
+     `sexual_content` allowed on unmarked post; valid report creates cycle + report with exact
+     reporter/reason/details; repeat same reporter in open cycle idempotent one row and original
+     reason/details unchanged; second reporter attaches to same cycle; cycle closed manually then
+     same reporter new report creates second cycle/new row; partial unique duplicate open cycle
+     rejected; reporting does not alter post/swipe/message counts.
 
-   - `ensure_post_group` / `start_chat`: all revive `ON CONFLICT` updates clear `left_reason` too
-     (direct revive preserves `closed_at`; do not auto-reopen direct close flags).
+   - message report validation: unauthenticated/invalid reason/unknown/own message rejected;
+     non-participant rejected `message_unavailable`; active member valid; voluntary-left member can
+     report visible frozen message <= left_at but not hidden post-leave message; removed member
+     cannot; originator-blocked group target cannot report hidden post-block message but can report
+     visible frozen message; blocked direct visible history can be reported; closed chat messages
+     remain reportable; two reporters share cycle; duplicate idempotent; cycle target exactly-one
+     check and cascades (delete target post/message cascades cycles/reports; delete reporter
+     removes reports).
 
-   - Keep `_unread_thread_count_for` active-only; keep `tg_notify_message_push` active-recipient
-     filtering (closed sends rejected by RLS; left users receive no push).
+   - reason codes exact set accepted/rejected.
 
-   - Update privileges for replaced functions as needed.
+2. **Add `app/e2e/reporting.spec.ts`** covering:
+   - Viewer reports a post from Deck list card: Report action opens sheet, shows categories and
+     details field, Submit disabled until reason; submit Spam + details, shows success feedback,
+     post remains visible/unswiped; repeat report succeeds without visible target change.
 
-### Phase 3 — App API/types/i18n
+   - Viewer reports post from Interested card: Report action visible and works similarly.
 
-> Prerequisite: Phase 2 complete.
+   - Chat message report: author/viewer chat message; non-own message has Report action and own
+     message does not; report via sheet with category/details and sees success feedback; message
+     remains in history.
 
-1. **Update `app/src/lib/types.ts`:**
-   - `ThreadSummary`: add `my_status: 'active' | 'left'; chat_closed: boolean;`.
+   - Optional check NSFW post sheet hides Unmarked NSFW category while message sheet shows Sexual
+     content label.
 
-   - `ThreadDetail`: add
-     `my_status: 'active' | 'left'; chat_closed: boolean; you_closed: boolean; other_closed: boolean; participant_handles: Record<string, string>;`.
-
-2. **Update `app/src/lib/api.ts`:**
-   - Keep `leaveGroup`; on success `notifyChatsChanged()` (existing).
-
-   - Add `rejoinGroup(threadId)` -> `rpc<void>('rejoin_group', { p_thread_id })`, close/reopen
-     wrappers `closeThread(threadId)` / `reopenThread(threadId)`, each dispatching
-     `notifyChatsChanged()` on success.
-
-   - `getThread`/`getMyThreads` pass through new fields.
-
-3. **i18n keys in `app/src/i18n/locales/en.json` and `el.json`** (natural Greek; run
-   `npm run i18n:validate`):
-   - `chats.leftBadge` ("Left"), `chats.closedBadge` ("Closed").
-
-   - `chatThread.rejoin` ("Rejoin"), `chatThread.leftThisGroup` ("You left this group. History is
-     read-only until you rejoin."), `chatThread.rejoinError`, `chatThread.rejoinBlockedError`.
-
-   - Update existing `chatThread.leaveTitle/leaveBody/leaveError` copy to explain history stays
-     frozen, rejoin is self-service, originator cannot re-add you.
-
-   - `chatThread.closeChat`, `chatThread.reopenChat`, `chatThread.closeGroupTitle/Body`,
-     `chatThread.closeDirectTitle/Body`, `chatThread.closeError`, `chatThread.reopenError`.
-
-   - Composer closed copy: `chatThread.closedComposer` ("Chat closed"),
-     `chatThread.youClosedComposer` ("You closed this chat"), `chatThread.bothClosedComposer`
-     ("Both people must reopen this chat").
-
-   - Do not hardcode new UI copy (noHardcodedText test).
-
-### Phase 4A — ChatThread controls and states
-
-> Prerequisite: Phase 3 complete. ⟳ runs in parallel with Phase 4B.
-
-Edit `app/src/pages/ChatThread.tsx`:
-
-1. Derive state from detail: `isLeft = detail.my_status === 'left'`, composer disabled when
-   `sending || isLeft || detail.composer_blocked || detail.chat_closed`.
-
-2. Header actions:
-   - Group active owner: `Manage people` existing plus `Close chat` when `!chat_closed`,
-     `Reopen chat` when `chat_closed`. Close opens confirmation Sheet; confirm calls
-     `api.closeThread`; reopen immediate calls `api.reopenThread`; busy/error state; reload on
-     success.
-
-   - Group active non-owner: existing `Leave group` always (even closed); remove top-level
-     `navigate('/chats')` after leave — stay on thread and `await load()` so frozen left view
-     shows.
-
-   - Group left: no Leave/Manage; Rejoin action available in composer area.
-
-   - Direct: existing Add to group / Block actions plus `Close chat` whenever `!detail.you_closed`
-     (even if other closed), `Reopen chat` when `detail.you_closed`; close opens confirmation
-     Sheet, reopen immediate; reload after success.
-
-3. Composer area:
-   - If `detail.my_status === 'left'`: render no input/Send; render left notice + `Rejoin` button.
-     Rejoin calls `api.rejoinGroup(threadId)` immediately (no confirm); on success `await load()`
-     to restore full history; on error show generic rejoin error (never reveal block direction);
-     busy disable.
-
-   - Else input disabled per above; placeholder precedence:
-     - `detail.composer_blocked` -> existing blocked placeholder logic;
-
-     - else `detail.chat_closed`:
-       - direct with `you_closed && other_closed` -> bothClosed;
-
-       - direct with `you_closed` -> youClosed;
-
-       - else -> closedComposer;
-
-     - else existing placeholder.
-
-   - Send guard includes `detail.chat_closed || detail.my_status === 'left'`.
-
-4. Historical sender handles:
-   - Build sender lookup: active `detail.members.find(...)` first; if absent use
-     `detail.participant_handles[message.sender_id]`; render `@handle` (link via
-     `chatsUserPath(message.sender_id, handle)` when handle exists) instead of anonymous for
-     departed/removed senders. Keep blocked label for active blocked members.
-
-5. Confirmations:
-   - Reuse/add Sheets for Leave and Close with confirmation copy; confirm disabled while busy;
-     errors inline; success close sheet and reload. Reopen/Rejoin no confirm.
-
-   - Keep existing Manage people (`GroupSheet` only when active owner; server candidates control
-     add/remove).
-
-### Phase 4B — Chats list left/closed markers
-
-> Prerequisite: Phase 3 complete. ⟳ runs in parallel with Phase 4A.
-
-Edit `app/src/pages/Chats.tsx`:
-
-1. Render localized `chats.leftBadge` on `thread.my_status === 'left'` rows (and optionally
-   `chats.closedBadge` when active + `thread.chat_closed`), preserving click-to-open frozen left
-   thread.
-
-2. Rely on server-filtered `get_my_threads` fields for frozen preview/last_at/unread and member
-   count; do not locally mutate left rows on realtime events (RLS prevents hidden post-leave
-   events; left threads have unread false from server).
-
-3. Keep filtered-chats/block CTA behavior unchanged.
-
-### Phase 5 — Tests and verification
-
-> Prerequisite: Phase 1/2 for DB tests; Phase 4 for e2e.
-
-1. **Update existing pgTAP tests:**
-   - `app/supabase/tests/014_group_chats.sql`: B leave now sets `left_reason='left'`; B can still
-     `get_thread` with `my_status='left'` (not forbidden) and thread appears in `get_my_threads`
-     frozen; B cannot send; owner still can. Update assertions accordingly while keeping owner
-     cannot leave/invalid member/closed-post-removal tests.
-
-   - `app/supabase/tests/018_soft_thread_participants.sql`: update for voluntary-left frozen +
-     rejoin behavior and removal reason; test both left and removed states distinct; remove
-     assertions that left row loses all reads/candidates.
-
-2. **Add `app/supabase/tests/019_leave_close_chats.sql`** covering:
-   - leave sets `left_reason='left'`; RLS hides messages after `left_at` from leaver but shows
-     history <= left_at; leaver cannot insert; `get_thread` shows `my_status='left'`, snapshot
-     members, participant_handles; `get_my_threads` includes left thread with frozen preview,
-     unread false, chat_closed flag; owner active member count excludes; owner candidates omit left
-     user; sync/add_peer reject `member_left`; left user rejoin clears state/full history; rejoin
-     while blocked either direction raises `rejoin_blocked`; rejoin allowed while group closed/post
-     closed; leave idempotent.
-
-   - originator removal (`sync` deselect) sets `left_reason='removed'`; removed cannot get_thread,
-     list hidden, cannot self-rejoin; owner can re-add reviving same row (unless blocked).
-
-   - group close: owner sets `threads.closed_at`; owner and active members inserts fail RLS;
-     non-owner close/reopen forbidden; reads/list remain; leave/rejoin/member management still
-     allowed while closed; owner reopen clears `closed_at` and sends work again; close/reopen
-     idempotent; post close/expiry doesn't alter `closed_at`.
-
-   - direct close: either member close blocks sends both under RLS;
-     `you_closed/other_closed/ chat_closed` fields; member can close while other already closed;
-     both closed requires both reopen; reopen only clears caller's flag; idempotent; block still
-     blocks after reopen.
-
-   - push/unread suppression for left/removed as applicable; legacy backfill assertions where
-     possible.
-
-3. **Add e2e `app/e2e/leave-close.spec.ts`** covering UI:
-   - Group leave from active group: confirmation, stays on thread showing frozen history + left
-     badge in Chats, no composer, Rejoin button; rejoin restores active history/composer.
-
-   - Group originator close/reopen with confirmation/control visibility; non-owner can still
-     leave/rejoin while closed; closed composer copy.
-
-   - Direct close/reopen: A closes (confirmation) -> both read-only; B closes too -> both see
-     both-closed copy; A reopen alone stays read-only; B reopen restores composer; block behavior
-     still respected.
-
-   - Update `app/e2e/group-chat.spec.ts` final Bob leave expectations: group remains in Bob's Chats
-     with left badge/frozen content and Rejoin CTA instead of disappearing; verify Bob cannot see
-     later messages until rejoin.
-
-4. **Run verification commands:**
+3. **Regression commands:**
    - `make fmt-sql`
 
-   - `make db-seed && make db-test` (all pgTAP incl updated 014/018 + 019 + 017 blocks)
+   - `make check` (ESLint, SQL format, typecheck, i18n validation, Vitest incl reports domain and
+     noHardcodedText)
 
-   - `make check` (lint, SQL format, typecheck, i18n validation, unit/Hardcoded text)
+   - `make db-seed && make db-test` (all pgTAP incl 020 + existing 019/018/017)
 
-   - `make e2e` (all incl new spec + updated group-chat)
+   - `make e2e` (all incl reporting + existing)
 
    - `make build`
 
 ## Testing Strategy
 
-- **pgTAP (`app/supabase/tests/019_leave_close_chats.sql` + updates):** use temporary fixture
-  users/threads like `014`/`018`; switch claims and `SET LOCAL ROLE authenticated` for message RLS
-  checks; test leave/rejoin/close/reopen matrix, block composition, removed vs left, RLS write/read
-  denial and frozen cutoff, thread list/detail fields, owner add/sync guards, direct close flags,
-  idempotence, push/unread suppression. Commands: `make db-seed && make db-test`.
+- **pgTAP:** `app/supabase/tests/020_reports.sql` verifies schema constraints/uniqueness/cascades,
+  server visibility/NSFW/self guards, report cycles lazy open/idempotency/future close reset, post
+  and message paths across active/left/removed/blocked/closed states, and table/RPC privileges. Run
+  `make db-seed && make db-test`.
 
-- **Playwright (`app/e2e/leave-close.spec.ts` + `group-chat.spec.ts`):** multi-context browser
-  flows for group leave/rejoin, group close/reopen, direct close/reopen both-side states,
-  confirmation sheets, left badges/frozen view, composer copy. Command: `make e2e` or
-  `cd app && npx playwright test e2e/leave-close.spec.ts e2e/group-chat.spec.ts`.
+- **Unit:** `app/src/lib/domain/reports.test.ts` verifies reason code ordering, contextual label
+  keys, NSFW filtering, and details normalization/limits; existing Vitest suite + i18n validation
+  must pass (`make check`).
 
-- **Regression:** `make check` must pass including `noHardcodedText.test.ts`, i18n validation,
-  typecheck, lint/SQL format, unit tests; `017_blocks.sql` and all existing pgTAP/e2e must stay
-  green.
+- **Playwright:** `app/e2e/reporting.spec.ts` verifies reporter entry points on Deck, Interested,
+  ChatThread, shared sheet behavior, own-message omission, and success feedback. Run `make e2e`.
+
+- **Regression:** existing pgTAP/e2e (blocks, leave/close, group, chat filters, settings, i18n)
+  must remain green; reporting has no effect on those flows.
 
 ## Success Criteria
 
-- [ ] `0008`/`0009` apply cleanly after `0007`; schema has `threads.closed_at`,
-      `thread_participants.closed_at`, `left_reason`; legacy left rows backfilled `'removed'`.
+- [ ] `0010_reports.sql` creates `report_cycles` and `reports` with exact-one-target check, cascade
+      FKs, one-open-cycle partial uniqueness, `(cycle_id, reporter_id)` uniqueness, reason check,
+      and details length check.
 
-- [ ] Voluntary group leave sets `left_reason='left'`, retains row, freezes leaver reads/list at
-      `left_at`, hides post-leave activity from messages/unread/push/realtime, and exposes Rejoin.
+- [ ] `report_post`/`report_message` enforce auth, reason/details, visibility/non-own/block/NSFW
+      guards, create or reuse open cycles atomically, and make same-cycle duplicates idempotent.
 
-- [ ] Self-rejoin rejected while active block either direction with originator; otherwise restores
-      active membership and full history even if group closed/post closed; removed cannot
-      self-rejoin.
+- [ ] Report tables are inaccessible directly to clients; only authenticated submission RPCs are
+      granted.
 
-- [ ] Originator candidates/sync/add_peer reject voluntary leavers; removed members remain
-      re-addable unless blocked; existing owner removal behavior preserved.
+- [ ] Closed cycles allow a later report by the same reporter to open a new cycle; target and
+      reporter deletion cascade cleanly.
 
-- [ ] Originator close/reopen blocks all group sends while closed including their own; membership
-      changes/leave/rejoin remain possible; post lifecycle does not affect closure.
+- [ ] Deck, Interested, and ChatThread expose contextual Report actions; shared sheet has required
+      categories (contextual Unmarked NSFW/Sexual content), optional details, submit/cancel, and
+      brief success feedback; own messages have no action.
 
-- [ ] Direct per-member close flags: any flag read-only, own reopen only, both closed requires both
-      reopen, idempotent, blocks still authoritative.
+- [ ] Reporting has no visible/automatic enforcement side effect and preserves all existing chat,
+      block, leave/close, and privacy behavior.
 
-- [ ] Left/closed UI controls, confirmations, composer copy, left/closed badges, historical sender
-      handles, and localized copy all implemented and tested.
-
-- [ ] Updated/added pgTAP, unit/i18n checks, e2e, and build all pass.
+- [ ] `make fmt-sql`, `make check`, `make db-seed && make db-test`, `make e2e`, and `make build`
+      pass.
 
 ## Gotchas
 
-- Existing `0007` already has `left_at`; only add `left_reason`/`closed_at` in `0008` and backfill
-  before adding the consistency check. Legacy soft-deleted rows must not become voluntary leavers.
+- Existing tables `report_cycles`/`reports` must be explicitly revoked from `authenticated`;
+  baseline grants can expose new tables if not revoked.
 
-- Do not use `_is_thread_member` for read access; it stays active-only for send/membership/public
-  mutations. Use `_can_read_thread` for thread visibility and update `_is_message_visible_to` for
-  left cutoff; removed users remain denied.
+- Cycles own targets: reports reference only `cycle_id`; don't duplicate target columns on reports.
+  The exactly-one-target check must be on `report_cycles`.
 
-- Left message visibility must apply both the voluntary `left_at` cutoff and active originator
-  block freeze cutoff (`min` of non-null cutoffs), and must exclude removed participants.
+- Partial unique indexes require matching predicates for conflict handling; use a robust
+  fetch-or-insert/catch-unique flow so concurrent first reporters share one open cycle.
 
-- `_can_send_message` must reject closed direct threads if **any** participant has `closed_at`, and
-  closed group threads if `threads.closed_at` is set, after checking active membership; keep block
-  checks independent.
+- Each RPC must compute target guards before cycle/report writes; failures must insert nothing and
+  return generic unavailable errors for own/hidden/blocked/removed/unknown targets.
 
-- `get_thread`/`get_my_threads` return signatures change: drop before recreate and reapply
-  revoke/grant; don't forget `participant_handles` and new fields in TypeScript types.
+- Use `_is_message_visible_to(auth.uid(), thread_id, created_at)` for message eligibility — do not
+  re-implement block/leave/removed rules or accidentally allow closed threads to hide/report
+  differently.
 
-- Frozen left thread list preview/last_at/unread must never include messages after `left_at` or
-  leak via realtime/push/unread; left thread `unread` forced false.
+- NSFW rule is asymmetric: `sexual_content` forbidden only when reporting a post with
+  `posts.nsfw = true`; messages always allow it. UI must hide/disable it for NSFW posts and server
+  must reject direct calls.
 
-- Owner removal vs voluntary leave: `sync` removal sets `left_reason='removed'` only for active
-  rows; don't overwrite voluntary left; sync/candidate/add must reject `left` but allow reviving
-  `removed`; revive paths must clear both `left_at` and `left_reason`.
+- Same-reporter duplicate in one open cycle must not update reason/details; future closed cycles
+  are the only way same reporter reports again.
 
-- Direct close/reopen: Close action must remain available to a member whose own flag is unset even
-  when the other already closed; Reopen clears only caller's flag; never auto-reset close flags in
-  `start_chat` revival.
+- No report read/list APIs or moderation UI; do not add auto-hide/swipe/chat side effects.
 
-- Group close/reopen is owner-only and idempotent; non-owner calls forbidden; closed state must not
-  block leave/rejoin/member management or post fallback behavior.
+- `ReportSheet` should reset state on open/close and use localized labels; ensure own messages,
+  hidden sidebar/other screens don't get hardcoded copy (noHardcodedText test).
 
-- Historical sender handles: update ChatThread lookup to use `participant_handles` fallback; do not
-  render departed senders as anonymous.
+- Post report action on Deck cards must not swipe/remove the card; message report action must not
+  include own bubbles or break historical sender handles/links.
 
-- Rejoin block error must be generic (`rejoin_blocked`) without disclosing block direction; UI copy
-  must not leak it.
+- Account deletion cascades: target deletion removes cycles/reports; reporter deletion removes only
+  their reports (cycles may remain empty/inert). Don't add snapshot copies.
 
-- Update existing 014/018/e2e group leave expectations; otherwise stale assertions will fail.
-
-- Run `make fmt-sql`; no hand-formatted SQL.
+- Keep current uncommitted DESIGN/docs untouched except this new PLAN.md; run `make fmt-sql` for
+  SQL.

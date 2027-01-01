@@ -1,318 +1,277 @@
-# Design: Leaving and Closing Chats
+# Design: Reporting Posts and Messages
 
 ## Problem Statement
 
-Group chats currently let non-originators leave by marking their membership inactive, but the
-leaver loses all access to the conversation and cannot return. Originators cannot close or reopen a
-group, and direct chats have no way to pause messaging. At the same time, messaging must keep
-respecting existing safeguards: soft state, retained history, blocks, privacy, and server-side
-enforcement.
+Users can block and leave/close chats, but there is no way to flag problematic posts or messages
+for future moderation. Reporting must capture structured, trustworthy data now without building a
+moderation console or taking automatic enforcement actions yet. Reports should work within existing
+visibility, block, leave/close, soft-state, and privacy rules.
 
-This design adds:
-
-- Group: non-originators can leave and self-rejoin; originators can close/reopen the group chat and
-  cannot re-add someone who voluntarily left.
-
-- Direct: each member can close and reopen their side of the chat; any open close flag makes the
-  direct chat read-only, and if both have closed, both must reopen.
+This design adds reporting for **posts** and **messages**, saved only in the database for later
+moderation. Moderator-facing UI and verdicts are deliberately deferred.
 
 ## Goals
 
-- A non-originator can leave a group chat while preserving a frozen read-only view of history up to
-  the leave point.
+- A signed-in user can report a visible, non-own post from Deck or Interested cards.
 
-- A voluntary group leaver can self-rejoin, restoring active membership and full history, unless
-  blocked by an active block with the originator or no longer eligible.
+- A signed-in user can report a visible, non-own message from ChatThread.
 
-- An originator cannot add back a voluntary leaver through member management or one-tap group add.
+- Reports capture reporter, target, required reason category, optional details, timestamp, and
+  report cycle.
 
-- A group originator can close and reopen the group as an explicit message gate.
+- Report cycles are modeled now: one open cycle per target; duplicate reports by the same reporter
+  in one cycle are idempotent; after a future cycle closes, a later report can start a new cycle.
 
-- Each direct-chat member can set and clear their own close flag; any open flag makes the direct
-  chat read-only.
+- Reports respect blocks, leaves/closures, frozen history, NSFW marking, and content visibility.
 
-- Leaving and closing never delete messages, memberships, or history, and compose cleanly with
-  blocking and post lifecycle.
+- Stored reports reference live content only; no content snapshots. Target/reporter deletion
+  cascades.
 
-- All restrictions are enforced server-side in RPCs/RLS, with no unread, push, or realtime leaks of
-  hidden messages.
+- Reporting itself causes no visible or automatic enforcement side effect.
 
 ## Out of Scope
 
-- Leaving direct chats; direct chats only close/reopen.
+- Moderation UI, moderation queue, report browsing, or verdict actions (Keep/Remove/Restore/etc.).
 
-- Originator leaving their own post group, ownership transfer, or group deletion/archival.
+- APIs or UI to close/resolve report cycles now; schema is ready for later moderation.
 
-- Rejoining after originator removal without being re-added by the originator.
+- Auto-hide thresholds, automatic content removal, account suspension, or user reports.
 
-- Deleting or editing messages, memberships, threads, or chat history.
+- Notifications to reported users, reporter identities exposed to anyone, or reporter status
+  badges.
 
-- System messages in history, notifications to other members, or a leave/close audit UI.
+- Report rate limiting/quotas across different targets, anti-brigading scoring, or trust levels.
 
-- Auto-closing chats when a post closes/expires, or tying rejoin to post status.
+- Evidence snapshots or retention after target/reporter account deletion.
 
-- Reports, moderation, block behavior changes, account deletion changes, or export.
-
-- Unread/push behavior for brand-new message types beyond suppressing hidden messages.
+- Editing/deleting reports, appeals, audit UI, or bulk reporting.
 
 ## Proposed Solution
 
-### Group chat membership states
+### Reporter experience
 
-Group participation has three effective states:
+- **Posts:** a subtle Report action on Deck cards and Interested cards.
 
-- **Active:** can send (unless chat closed/blocked), read live history, receive
-  unread/push/realtime.
+- **Messages:** a subtle Report action on non-own message rows in ChatThread.
 
-- **Left (voluntary):** the participant row is retained with a departure timestamp/reason. The
-  leaver sees a frozen read-only view of history up to the leave point and no messages after it.
-  The group remains in their Chats list marked as left, with a Rejoin action in the thread. No
-  unread, push, or realtime updates are delivered for hidden post-leave activity. Historical
-  messages keep their sender identity; they do not become anonymous.
+- Tapping opens one shared bottom sheet:
+  - required reason category;
 
-- **Removed (originator action):** preserves current behavior. The member loses access and the
-  group disappears from their Chats list. The originator may add them back later unless a block
-  prevents it. Removed members cannot self-rejoin.
+  - optional short details text;
 
-An originator cannot remove themselves from their own post group.
+  - Submit and Cancel.
 
-### Leaving and rejoining a group
+- On NSFW posts, the sexual-content category is labeled **Unmarked NSFW** and is
+  unavailable/rejected because the post is already marked NSFW. On messages the same category is
+  labeled **Sexual content** because messages have no NSFW flag.
 
-- Only active non-originator members can voluntarily leave. Leave transitions active -> left,
-  retains all history, and requires confirmation.
+- Submitting shows brief success feedback. The target/reporter state does not visibly change and
+  the form acts as confirmation; no extra confirmation dialog.
 
-- Voluntary leave does not alter other active members' access, history, or chat list ordering.
+- Repeating a report in the same open cycle is an idempotent success without another row or reason
+  change.
 
-- A voluntary leaver sees history up to their leave point, frozen there. Later membership or
-  message changes are hidden until they rejoin.
+- Own content and hidden/blocked/removed/unavailable targets never show the action; server guards
+  enforce it regardless of client UI.
 
-- A left member can self-rejoin from the frozen thread. Rejoin restores active membership and full
-  history, including messages sent while they were away.
+### Reason categories
 
-- Self-rejoin is rejected while any active block exists in either direction between the leaver and
-  the post originator; it succeeds after the block ends. Existing block rules for active members
-  remain unchanged.
+One shared compact set, stored as stable codes with localized UI labels:
 
-- Self-rejoin is allowed while the group is closed or the underlying post is closed/expired; the
-  rejoined member sees the group's current read-only/closed state.
+- Spam
 
-- Originators cannot add or revive a voluntary leaver through member management or one-tap
-  add-to-group. Those users are omitted from add candidates and rejected by add/sync operations;
-  only the leaver's own Rejoin action can reactivate them.
+- Harassment or abuse
 
-- Originator removal remains distinct from voluntary leave: removed users are inactive with no
-  frozen access, and originators can re-add them (subject to active block checks).
+- Hate
 
-### Group chat close/open
+- Violence or threats
 
-- The post originator controls one shared group close state.
+- Unmarked NSFW (posts) / Sexual content (messages)
 
-- **Closed:** no active participant — including the originator — can send new messages. History
-  remains readable and the thread remains in Chats. Existing unread state remains viewable but no
-  new messages/unread/push/realtime are generated.
+- Other
 
-- Closing and reopening is a simple reversible message gate; it does not change membership,
-  history, participants, or block states.
+Details are optional short plain text for nuance. Category labels are localized; stored codes and
+details are not translated and are visible only to server/moderation surfaces later.
 
-- Members can still leave, rejoin, and be managed by the originator while the group is closed;
-  rejoined members enter the current closed/read-only state.
+### Report cycles
 
-- Only the originator can close or reopen a group. Close requires confirmation; reopen applies
-  immediately.
+- Each target (post or message) has report cycles.
 
-- Post closure/expiry does not automatically close or reopen an existing group chat.
+- The first report for a target with no open cycle creates an open cycle and attaches the report.
 
-### Direct chat close/open
+- Further reports for that target attach to the existing open cycle.
 
-- Each direct participant has their own close flag.
+- At most one reporter may have one report per target per cycle; repeat submission within the same
+  open cycle is an idempotent no-op.
 
-- A direct chat is read-only whenever **either** member's close flag is set. No new messages from
-  either side are accepted while any flag is open.
+- Once a cycle is closed (future moderation action), later reports create a fresh open cycle and
+  the same reporter may report the target again in that new cycle.
 
-- Each member can set their own flag (even if the other member already closed) and can clear only
-  their own flag.
+- No cycle closes automatically and no close/resolve action ships in this phase.
 
-- If only one member has closed, only that member's reopen restores messaging. If both have closed,
-  both must reopen before messaging works again.
+- Reports belong to a cycle; the cycle owns the target reference so reports and target identity
+  cannot drift apart.
 
-- Close requires confirmation; reopen applies immediately.
+### Eligibility and target guards
 
-- Closed direct chats remain listed with full history readable. Closing does not remove the thread
-  or alter blocks; closing/reopening never bypasses an active block.
+Server-side submission requires an authenticated reporter and checks:
 
-- Direct chats cannot be left; close/reopen is the only participation control.
+- **Posts:** post exists, is open/visible to reporter, not authored by reporter, and not hidden by
+  an active block in either direction. Closed/expired/unavailable posts return a generic
+  unavailable error. The sexual-content category is rejected when the post is marked NSFW.
 
-### Composition with blocks and post lifecycle
+- **Messages:** reporter can read the message under current rules (active membership,
+  voluntary-left frozen cutoff, block freeze), and is not the sender. Removed/non-participant
+  access or hidden messages return generic unavailable.
 
-- Blocking rules remain authoritative: direct blocked pairs stay read-only, originator-blocked
-  group targets stay muted/frozen, and non-originator group blocks remain group-neutral.
+- Reporting is allowed regardless of chat close state when the message/post is still readable;
+  closed chats remain readable. Reporting a frozen left-history message is allowed because it is
+  visible to that reporter.
 
-- Reopen never bypasses an active block. Rejoin while blocked is rejected as above.
+- A report never blocks, hides, leaves, closes, or modifies the target or reporter relationship.
 
-- Post close/expiry continues to affect new posts/new group additions as today, but does not change
-  chat open/closed or left/rejoin state.
+- Block/leave/close behavior is otherwise unchanged.
 
-- Soft state preserves existing privacy invariants: no coordinates, handles, or member details are
-  exposed beyond current safe payloads; frozen views respect block and post-reference hiding.
+### Data model
 
-### Scenario summary
+- **Report cycles** reference either a post or a message (exactly one target, cascading with target
+  deletion), with open timestamp and nullable close timestamp for future moderation. A partial
+  unique constraint ensures at most one open cycle per target.
 
-| Action / state                                    | Effect on actor                                                     | Effect on others                                                        | History / list                                                |
-| ------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Non-originator leaves active group                | Active -> left; frozen history; Rejoin CTA; no push/unread/realtime | Unchanged; active member list excludes leaver; left membership retained | Leaver keeps frozen thread in Chats; others continue normally |
-| Left member rejoins                               | Active again; full history; subject to closed/block checks          | Membership returns; others see active participant                       | Rejoin rejected if active block with originator               |
-| Originator adds a left member                     | Rejected                                                            | None                                                                    | Only self-rejoin works                                        |
-| Originator removes member                         | Removed state; loses access; thread hidden                          | Active member list excludes member                                      | Originator can re-add unless blocked                          |
-| Originator closes group                           | All active participants read-only                                   | Same; no new messages from anyone                                       | History/list preserved; reopen restores                       |
-| Originator reopens group                          | Sends restored subject to blocks                                    | Same                                                                    | Closed state cleared                                          |
-| Direct member closes                              | Own flag set; whole thread read-only                                | Other member read-only; sees closed state                               | History/list preserved                                        |
-| Direct member reopens                             | Own flag cleared; messaging resumes only if other flag clear        | Other member sees remaining state                                       | Both closed require both reopen                               |
-| Direct member already closed closes/reopens again | Idempotent no change                                                | Unchanged                                                               | No duplicate effects                                          |
+- **Reports** reference a cycle, reporter, stable reason code, optional details, and created
+  timestamp. Uniqueness is one report per reporter per cycle.
 
-### UI and controls
+- **Unified storage:** one cycle table and one report table for both post and message reports, with
+  nullable target foreign keys on cycles. This preserves referential integrity/cascades and gives
+  future moderation one queue; future user reports can extend with another nullable target FK.
 
-- Active group: originator sees **Close chat**; non-owner sees **Leave group**.
+- **References only:** no snapshots of reported post/message bodies. Target deletion cascades its
+  cycles/reports; reporter deletion cascades their reports (empty open cycles are inert and may
+  remain without affecting behavior).
 
-- Closed group: originator sees **Reopen chat**; non-owner still sees **Leave group**; composer is
-  disabled with closed-state copy.
+- Reports/cycles are server-managed; clients never read or write them directly. Only authenticated
+  report-submission RPCs expose writes; moderation reads come later.
 
-- Left group: frozen history, **Rejoin** action, no composer; row is marked as left in Chats.
-
-- Direct: each member sees **Close chat** when their own flag is unset and **Reopen chat** when it
-  is set. Disabled composer reflects `You closed this chat`, `Chat closed`, or both-closed copy.
-
-- Leave and close require confirmation explaining effects; rejoin and reopen are immediate.
-
-- Historical sender handles remain visible in frozen/active history even if the sender left or was
-  removed, so history does not degrade into anonymous messages.
+- Additive migration; no existing posts/messages/threads changed. No legacy report data.
 
 ## Key Design Decisions
 
-| Decision                 | Choice                                                                                               | Rationale                                                   |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Group departure states   | Active / left (voluntary) / removed (originator)                                                     | Keeps owner removal control separate from self-rejoin       |
-| Voluntary leaver history | Frozen read-only, retained in Chats; Rejoin CTA                                                      | Matches original leave expectations and uses soft row       |
-| Rejoin history           | Restores full history including away messages                                                        | One thread identity; no hidden message copies               |
-| Owner add-back           | Voluntary leavers cannot be added; self-rejoin only                                                  | Respects user's choice to leave                             |
-| Owner removal            | Separate state; current no-access behavior; owner can re-add unless blocked                          | Preserves group management moderation                       |
-| Block + rejoin           | Reject rejoin while block active either direction                                                    | Rejoin is membership reactivation; mirrors group-add guards |
-| Group close              | Originator shared message gate; membership unchanged                                                 | Simple reversible no-message state; no trapping users       |
-| Direct close             | Per-member flags, any open flag read-only, each clears own only                                      | Matches "both closed require both reopen"                   |
-| Post lifecycle           | Independent of chat close/rejoin                                                                     | Existing chats survive post close/expiry; explicit control  |
-| Confirmations            | Leave/close confirm; rejoin/reopen immediate                                                         | Broad effects need deliberate action; undo is low-risk      |
-| History identity         | Preserve sender handles for departed members                                                         | "See history" must not become anonymous text                |
-| Storage                  | Soft states/timestamps on existing soft participant rows + thread/direct closure states; no deletion | Additive, reversible, preserves existing data               |
+| Decision        | Choice                                                                  | Rationale                                                            |
+| --------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Scope           | Report posts and messages; save rows only                               | Capture trustworthy data before building moderation                  |
+| Reason input    | Required category + optional short details                              | Structured triage with room for nuance                               |
+| Categories      | Shared six-category set with stable codes                               | Consistent moderation filters across posts/messages                  |
+| Sexual category | Shared `sexual_content` code; contextual labels                         | One bucket while forbidding “Unmarked NSFW” on marked-NSFW posts     |
+| Retention       | References only; cascade on target/reporter deletion                    | Avoid duplicate content/privacy retention; single source of truth    |
+| Duplicates      | One report per reporter per cycle; idempotent in same cycle             | Prevents spam while allowing future cycles                           |
+| Cycles          | Modeled now; lazy open on first report; close deferred                  | Ready for future moderation without building it now                  |
+| Eligibility     | Visible, non-own only; server-enforced                                  | Avoid blind/retaliatory reports; respect blocks/leave/frozen history |
+| Side effects    | None; reporting only persists data                                      | Explicitly passive phase                                             |
+| Storage layout  | Unified cycles + reports tables with nullable target FKs                | Preserves FKs/cascades and gives future moderation one queue         |
+| Reporter UI     | Deck + Interested post cards, non-own ChatThread messages, shared sheet | Contextual reporting wherever content is encountered                 |
 
 ## Integration Points
 
-- **Database:** extend participant membership state to distinguish voluntary leave from originator
-  removal; add group close state on threads and direct per-member close flags; update RLS and
-  security-definer RPCs for leave, rejoin, close, reopen, member management, reads/lists, unread
-  counts, push delivery, and realtime visibility.
+- **Database:** add report cycle/report storage, target/reporter FKs, partial uniqueness for open
+  cycles, per-cycle reporter uniqueness, server-only table privileges/RLS, and authenticated
+  security-definer submission RPCs for posts and messages with visibility/NSFW guards.
 
-- **Chat surfaces:** ChatThread shows active/closed/left states, controls, confirmations, frozen
-  messages/historical sender handles, and disabled composer states. Chats list shows left thread
-  markers and frozen previews, excludes removed threads, and reflects closed/read-only state
-  without leaking hidden messages.
+- **App API/types:** report submission wrappers and reason/category constants; localized labels
+  mapped to stable codes; no report read APIs in this phase.
 
-- **Group management:** voluntary-left members are excluded from add candidates and add/sync
-  operations; removed members remain re-addable unless blocked. Existing owner removal flow
-  preserved.
+- **Deck and Interested:** subtle Report action on post cards; pass post NSFW state to hide/disable
+  Unmarked NSFW category; no change to swipe/shortlist/chat behavior.
 
-- **Preserved contracts:** existing active threads default open; existing messages/thread
-  identities stay; existing blocks, post privacy, group limits, keyset pagination, and check
-  semantics remain intact for unaffected users.
+- **ChatThread:** subtle Report action on visible non-own messages; no action on own messages,
+  hidden/removed identities, or system/non-message content.
+
+- **Shared report sheet + i18n:** category list, contextual NSFW label, optional details field,
+  submit/cancel, success/error copy in all enabled locales.
+
+- **Preserved contracts:** block/leave/close rules, read visibility, privacy (no coordinates,
+  reporter identity never exposed to reported user), existing message/post tables unchanged.
 
 ## Data & Schema
 
-- Extend participant membership with departure metadata (timestamp and reason/state) so voluntary
-  leave versus originator removal is unambiguous.
+- `report_cycles`: identity, nullable post target FK, nullable message target FK,
+  exactly-one-target check, opened timestamp, nullable closed timestamp; cascades from target
+  deletion; partial unique constraint one open cycle per post/message target.
 
-- Store the group closure state on the thread (controlled by originator); store per-member direct
-  closure flags on participant rows (only meaningful for direct threads).
+- `reports`: identity, cycle FK cascade, reporter FK cascade, reason code check against allowed
+  stable codes, optional details text, created timestamp; unique cycle + reporter.
 
-- Rejoin reactivates the existing participant row rather than creating a duplicate; history is
-  retained continuously.
+- Report rows immutable in this phase; cycle closure/outcomes added/used by future moderation.
 
-- Legacy soft-deleted rows created by the current soft-delete foundation have no reason/closure
-  metadata; treat them as originator-removed/inactive so they do not retroactively appear as
-  frozen-history leavers.
-
-- Migrations are additive; no messages, participants, threads, or posts are deleted or rewritten.
-  Existing active threads start open, with no direct close flags set.
+- No snapshots, no mutation of posts/messages, no existing-data backfill, additive migration only.
 
 ## Non-Functional Requirements
 
-- **Performance:** active/left/closed checks are indexed and set-based in existing RPCs; frozen
-  cutoff checks avoid N+1 and preserve pagination cursors.
+- **Performance:** target/report indexes support cycle lookup and uniqueness; submission is a
+  single transactional RPC; no impact on deck/chat read paths.
 
-- **Security:** membership and close transitions are server-side RPCs with authorization checks;
-  RLS rejects sends and hides post-leave/post-removal messages; frozen views/rejoin never bypass
-  blocks or expose coordinates/reporter-style private data.
+- **Security:** auth required; server visibility/non-own/NSFW checks; tables inaccessible directly
+  to clients; reporter identity never returned to reported users; target existence hidden via
+  generic unavailable errors; no coordinates exposed.
 
-- **Observability:** soft state timestamps and departure reason are the accountability record; no
-  new analytics or logging required.
+- **Observability:** report/cycle timestamps and reason/details are the stored record; no new
+  analytics required in this passive phase.
 
-- **Backwards compatibility:** additive migration; active users see no change; legacy inactive rows
-  remain inactive; reopened chats restore behavior subject to existing blocks.
+- **Backwards compatibility:** additive; existing app behavior and visibility unchanged except new
+  report controls; no legacy report rows.
 
-- **Localization/accessibility:** all new controls/status copy localized; confirmation sheets and
-  read-only states keyboard-operable and not color-only.
+- **Localization/accessibility:** category labels, sheet copy, and feedback localized; report
+  controls keyboard/screen-reader accessible and not color-only.
 
 ## Error Handling
 
-- Mutations are atomic and validate current state server-side; repeated idempotent actions are safe
-  no-ops or unchanged state.
+- Unauthenticated or malformed requests rejected; invalid reason/details length rejected.
 
-- Unauthorized actions are rejected: owner leave, non-owner group close/reopen, removed member
-  self-rejoin, blocked rejoin, unauthenticated calls, unknown/removed threads.
+- Own, hidden, blocked, removed, unavailable, or NSFW-category-on-NSFW-post reports rejected with
+  generic unavailable/invalid-reason errors; no target details leaked.
 
-- Failed actions leave persisted state unchanged and show an error; no optimistic UI. Successful
-  actions refresh the thread/list/badges.
+- Concurrent first reports for the same target converge on one open cycle via partial uniqueness
+  and transactional retry/no-op logic.
 
-- Send races with closing/leaving are rejected by RLS/RPC and refresh to disabled composer;
-  reopen/rejoin refreshes full visible history.
+- Duplicate same-reporter report in the open cycle succeeds idempotently without altering the
+  original reason/details.
 
-- Rejoin while blocked returns an error without revealing block direction; user must resolve block
-  then retry.
+- Failed submissions persist nothing and show generic UI error; successful submission shows brief
+  feedback and leaves target UI unchanged.
 
-- Rollback: additive schema and states; closing all chats or reverting read checks is safe; no
-  destructive data cleanup required.
+- Target/reporter deletion cascades cleanly; no dangling report rows.
+
+- Rollback: additive schema; removing UI/RPCs leaves inert tables; no destructive cleanup required.
 
 ## Phasing
 
-- **MVP:** soft membership state split (active/left/removed), frozen group leaver history and
-  self-rejoin, block-gated rejoin, owner cannot add voluntary leavers, group originator
-  close/reopen, direct per-member close flags, state-aware UI/confirmations, RLS/unread/push/list
-  enforcement, localization, DB/app tests.
+- **MVP:** unified report cycles/reports schema + guards, post/message submission RPCs, shared
+  report sheet on Deck/Interested/ChatThread, categories/NSFW rule, localization, DB and e2e tests.
 
-- **Deferred:** system messages, leave/close notifications, originator leave/transfer, direct
-  leave, archived/hidden left threads, analytics, and moderation/report integration.
+- **Deferred:** moderation UI/queue, cycle close/resolution actions, auto-hide/moderation
+  enforcement, user reports, rate limits/anti-abuse scoring, appeals, notifications, report status
+  UI, snapshot retention.
 
 ## Success Criteria
 
-- [ ] Non-originator leaving a group sets voluntary-left state, freezes their visible history in
-      Chats, removes live membership, and exposes Rejoin without affecting other members.
+- [ ] Signed-in user can report a visible non-own post from Deck and Interested via the shared
+      sheet; own/hidden/blocked/closed/expired posts are rejected server-side.
 
-- [ ] Voluntary leaver can self-rejoin and regain active membership plus full history, unless an
-      active block exists either direction with the originator.
+- [ ] Signed-in user can report a visible non-own message from ChatThread; own/hidden/removed
+      messages are rejected; left/frozen visible history follows read rules.
 
-- [ ] Originator cannot add/re-add a voluntary leaver via candidate lists, sync, or one-tap add;
-      removed members remain distinct and re-addable unless blocked.
+- [ ] Required category + optional details are stored; categories use stable codes and localized
+      labels; Unmarked NSFW is forbidden on marked-NSFW posts while Sexual content works on
+      messages.
 
-- [ ] Originator can close/reopen group, blocking all active sends while closed including their
-      own, without changing membership/history/list; post close/expiry does not alter closure.
+- [ ] One open cycle per target is created lazily; duplicate reporter in same cycle is idempotent
+      with one row; future closed cycles allow a new cycle/report by same reporter.
 
-- [ ] Direct members have independent close flags; any set flag makes the chat read-only; each only
-      clears their own; both closed requires both reopen; blocks remain authoritative.
+- [ ] Reports/cycles use references only, cascade on target/reporter deletion, and are inaccessible
+      directly to clients.
 
-- [ ] Historical sender handles remain visible for departed members; hidden post-leave/removed
-      messages do not appear in reads, previews, unread, push, or realtime.
+- [ ] Reporting has no visible or automatic enforcement side effect.
 
-- [ ] Confirmations apply to leave/close; rejoin/reopen apply immediately; all new copy localized.
-
-- [ ] Legacy soft-deleted rows remain inactive as originator-removed; existing active flows and
-      block behavior pass; DB/RLS tests and app/e2e tests cover all states.
+- [ ] DB/RLS tests, app checks, and e2e tests cover submission, guards, cycles, duplicates, and UI.
 
 ## Open Questions
 

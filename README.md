@@ -523,16 +523,17 @@ category/tag filters, map UI.
 
 ### Main
 
-- [ ] Leave thread functionality
-
 - [ ] Reports (post or user, maybe only post)
 
 - [ ] Moderation UI
 
 - [ ] Docs under landing page
 
-Small, concrete things. Product-level "not yet" items live in [`DESIGN.md`](./DESIGN.md) →
-_Deferred_.
+- [ ] Terms and other documents
+
+- [ ] Change post's NSFW after posting
+
+- [ ] NSFW posts must be marked
 
 ### Correctness & housekeeping
 

@@ -3,6 +3,13 @@ export type SwipeDirection = 'interested' | 'skipped';
 export type Reach = 'near' | 'remote' | 'all';
 export type DeckSort = 'recent' | 'nearest';
 export type DeckView = 'cards' | 'list';
+export type ReportReasonCode =
+  | 'spam'
+  | 'harassment'
+  | 'hate'
+  | 'violence'
+  | 'sexual_content'
+  | 'other';
 
 /** Safe deck/shortlist card — never contains coordinates. */
 export interface PostCard {

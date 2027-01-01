@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import type { ShortlistCard } from '../lib/types';
 import { PostMeta } from '../components/deck/PostMeta';
 import { Banner, Button, EmptyState, LoadMore, Splash } from '../components/ui';
+import { ReportSheet, type ReportTarget } from '../components/ReportSheet';
 
 export default function Interested() {
   const { t } = useTranslation();
@@ -15,6 +16,8 @@ export default function Interested() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,6 +95,7 @@ export default function Interested() {
       <p className="mb-4 text-sm text-slate-500">{t('interested.subtitle')}</p>
 
       {error && <div className="mb-3"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
+      {notice && <div className="mb-3"><Banner kind="info" onClose={() => setNotice(null)}>{notice}</Banner></div>}
 
       {rows.length === 0 ? (
         <EmptyState
@@ -120,6 +124,13 @@ export default function Interested() {
                   >
                     {t('interested.discard')}
                   </Button>
+                  <button
+                    type="button"
+                    className="ml-auto text-[12px] font-semibold text-slate-400 hover:text-teal-700"
+                    onClick={() => setReportTarget({ kind: 'post', postId: post.post_id, nsfw: post.nsfw })}
+                  >
+                    {t('report.action')}
+                  </button>
                 </div>
               </li>
             ))}
@@ -127,6 +138,13 @@ export default function Interested() {
           <LoadMore hasMore={nextCursor !== null} loading={loadingMore} onClick={() => void loadMore()} />
         </>
       )}
+
+      <ReportSheet
+        open={reportTarget !== null}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onReported={() => setNotice(t('report.success'))}
+      />
     </div>
   );
 }

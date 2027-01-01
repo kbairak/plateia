@@ -13,6 +13,7 @@ import { LanguagePicker } from '../components/LanguagePicker';
 import { SwipeCard } from '../components/deck/SwipeCard';
 import { SwipeHelpOverlay } from '../components/deck/SwipeHelpOverlay';
 import { PostList } from '../components/deck/PostList';
+import { ReportSheet, type ReportTarget } from '../components/ReportSheet';
 import { Banner, EmptyState, LoadMore, Segmented, Splash, Toggle } from '../components/ui';
 
 /** After this much deck inactivity, hint the swipe gesture (card view only). */
@@ -42,6 +43,7 @@ export default function Deck() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [undoPost, setUndoPost] = useState<PostCard | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [activityAt, setActivityAt] = useState(() => Date.now());
@@ -240,6 +242,7 @@ export default function Deck() {
             posts={posts}
             onInterested={(p) => void decide(p, 'interested')}
             onSkip={(p) => void decide(p, 'skipped')}
+            onReport={(p) => setReportTarget({ kind: 'post', postId: p.post_id, nsfw: p.nsfw })}
           />
           <LoadMore
             hasMore={cursorState.key === filterKey && cursorState.cursor !== null}
@@ -278,6 +281,15 @@ export default function Deck() {
               ♥
             </button>
           </div>
+          <div className="pt-2 text-center">
+            <button
+              type="button"
+              className="text-[12px] font-semibold text-slate-400 hover:text-teal-700"
+              onClick={() => setReportTarget({ kind: 'post', postId: top.post_id, nsfw: top.nsfw })}
+            >
+              {t('report.action')}
+            </button>
+          </div>
         </>
       )}
 
@@ -295,6 +307,16 @@ export default function Deck() {
           )}
         </div>
       )}
+
+      <ReportSheet
+        open={reportTarget !== null}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onReported={() => {
+          setUndoPost(null);
+          setToast(t('report.success'));
+        }}
+      />
     </div>
   );
 }

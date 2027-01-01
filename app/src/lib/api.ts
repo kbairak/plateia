@@ -5,6 +5,7 @@ import type {
   MyPost,
   PostCard,
   Profile,
+  ReportReasonCode,
   ShortlistCard,
   SwipeDirection,
   ThreadDetail,
@@ -270,6 +271,20 @@ export const api = {
     notifyChatsChanged();
   },
   getMyBlocks: () => rpc<ActiveBlock[]>('get_my_blocks'),
+
+  // reports ------------------------------------------------------------------
+  reportPost: (postId: string, reasonCode: ReportReasonCode, details: string | null) =>
+    rpc<void>('report_post', {
+      p_post_id: postId,
+      p_reason_code: reasonCode,
+      p_details: details,
+    }),
+  reportMessage: (messageId: string, reasonCode: ReportReasonCode, details: string | null) =>
+    rpc<void>('report_message', {
+      p_message_id: messageId,
+      p_reason_code: reasonCode,
+      p_details: details,
+    }),
 
   // account ------------------------------------------------------------------
   deleteMyAccount: () => rpc<void>('delete_my_account'),
