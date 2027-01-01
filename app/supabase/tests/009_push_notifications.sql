@@ -70,17 +70,28 @@ SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
 SELECT
   public.save_push_subscription('https://push.test/viewer', 'p256dh-v', 'auth-v', 'web');
-INSERT INTO public.threads(participant_a, participant_b)
-  VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
 CREATE temp TABLE thread_fixture AS
 SELECT
-  t.id
+  gen_random_uuid() AS id;
+INSERT INTO public.threads(id, kind, created_by)
+SELECT
+  id,
+  'direct',
+  '11111111-1111-1111-1111-111111111111'
 FROM
-  public.threads t
-WHERE
-  t.participant_a = '11111111-1111-1111-1111-111111111111'
-  AND t.participant_b = '22222222-2222-2222-2222-222222222222'
-LIMIT 1;
+  thread_fixture;
+INSERT INTO public.thread_participants(thread_id, user_id)
+SELECT
+  id,
+  '11111111-1111-1111-1111-111111111111'::uuid
+FROM
+  thread_fixture
+UNION ALL
+SELECT
+  id,
+  '22222222-2222-2222-2222-222222222222'::uuid
+FROM
+  thread_fixture;
 CREATE temp TABLE q_mark AS
 SELECT
   COALESCE(max(id), 0) AS id

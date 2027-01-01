@@ -180,20 +180,29 @@ export default function Chats() {
                       {thread.unread && (
                         <span className="h-2 w-2 shrink-0 rounded-full bg-teal-600" aria-label={t('chats.unread')} />
                       )}
-                      {thread.other_handle ? (
+                      {thread.kind === 'group' ? (
+                        <>
+                          <span className="font-bold">{t('chats.group')}</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                            {t('chats.groupMembers', { count: thread.member_count })}
+                          </span>
+                        </>
+                      ) : thread.other_handle ? (
                         <span className="font-bold">@{thread.other_handle}</span>
                       ) : (
                         <span className="font-bold text-slate-400">{t('chats.anonymous')}</span>
                       )}
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                          thread.my_role === 'author'
-                            ? 'bg-teal-50 text-teal-700'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {thread.my_role === 'author' ? t('chats.yourPost') : t('chats.youReplied')}
-                      </span>
+                      {thread.kind !== 'group' && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            thread.my_role === 'author'
+                              ? 'bg-teal-50 text-teal-700'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {thread.my_role === 'author' ? t('chats.yourPost') : t('chats.youReplied')}
+                        </span>
+                      )}
                     </span>
                     {thread.last_at && <span className="shrink-0 text-[12px] text-slate-400">{relativeTime(thread.last_at, Date.now(), i18n.language)}</span>}
                   </div>

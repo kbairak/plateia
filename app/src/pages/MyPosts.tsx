@@ -12,6 +12,7 @@ import {
   shouldPromptNotificationsAfterFirstPost,
 } from '../lib/push/notifications';
 import { Banner, Button, EmptyState, Sheet, Splash } from '../components/ui';
+import { GroupSheet } from '../components/GroupSheet';
 
 export default function MyPosts() {
   const { t, i18n } = useTranslation();
@@ -27,6 +28,7 @@ export default function MyPosts() {
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [groupPost, setGroupPost] = useState<MyPost | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -168,6 +170,11 @@ export default function MyPosts() {
                 </div>
                 <div className="flex-1" />
                 {post.status === 'open' && (
+                  <Button size="sm" variant="ghost" onClick={() => setGroupPost(post)}>
+                    {t('myPosts.groupChat')}
+                  </Button>
+                )}
+                {post.status === 'open' && (
                   <Button size="sm" variant="ghost" disabled={busyId === post.id} onClick={() => void close(post.id)}>
                     {t('myPosts.close')}
                   </Button>
@@ -177,6 +184,16 @@ export default function MyPosts() {
           ))}
         </ul>
       )}
+
+      <GroupSheet
+        open={!!groupPost}
+        postId={groupPost?.id ?? null}
+        onClose={() => setGroupPost(null)}
+        onSaved={(threadId) => {
+          setGroupPost(null);
+          if (threadId) navigate(`/chats/${threadId}`);
+        }}
+      />
     </div>
   );
 }

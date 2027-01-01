@@ -245,5 +245,22 @@
   "ttl.14d": "14d",
   "ttl.30d": "30d",
   "postMeta.nsfw": "NSFW",
-  "postMeta.distance": "{km} km"
+  "postMeta.distance": "{km} km",
+  "myPosts.groupChat": "Group chat",
+  "chats.group": "Group chat",
+  "chats.groupMembers": "{count, plural, one {# person} other {# people}}",
+  "group.title": "Group chat",
+  "group.subtitle": "Choose who joins this post’s group chat.",
+  "group.noCandidates": "People who message you about this post will appear here.",
+  "group.save": "Save group",
+  "group.saving": "Saving…",
+  "group.open": "Open group chat",
+  "group.error": "Could not update the group. Try again.",
+  "chatThread.group": "Group chat",
+  "chatThread.manageGroup": "Manage people",
+  "chatThread.leaveGroup": "Leave group",
+  "chatThread.leaveTitle": "Leave this group?",
+  "chatThread.leaveBody": "You will stop receiving group messages and won’t be able to open this group again unless added back.",
+  "chatThread.leaveError": "Could not leave the group. Try again.",
+  "chatThread.emptyGroup": "No messages in this group yet."
 }

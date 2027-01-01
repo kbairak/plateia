@@ -245,5 +245,22 @@
   "ttl.14d": "14η",
   "ttl.30d": "30η",
   "postMeta.nsfw": "NSFW",
-  "postMeta.distance": "{km} χλμ"
+  "postMeta.distance": "{km} χλμ",
+  "myPosts.groupChat": "Ομαδική συνομιλία",
+  "chats.group": "Ομαδική συνομιλία",
+  "chats.groupMembers": "{count} άτομα",
+  "group.title": "Ομαδική συνομιλία",
+  "group.subtitle": "Επιλέξτε ποιοι θα μπουν στην ομαδική συνομιλία αυτής της ανάρτησης.",
+  "group.noCandidates": "Όσοι σας στέλνουν μήνυμα για αυτή την ανάρτηση θα εμφανίζονται εδώ.",
+  "group.save": "Αποθήκευση ομάδας",
+  "group.saving": "Αποθήκευση…",
+  "group.open": "Άνοιγμα ομαδικής συνομιλίας",
+  "group.error": "Δεν ήταν δυνατή η ενημέρωση της ομάδας. Δοκιμάστε ξανά.",
+  "chatThread.group": "Ομαδική συνομιλία",
+  "chatThread.manageGroup": "Διαχείριση ατόμων",
+  "chatThread.leaveGroup": "Αποχώρηση από την ομάδα",
+  "chatThread.leaveTitle": "Αποχώρηση από την ομάδα;",
+  "chatThread.leaveBody": "Θα σταματήσετε να λαμβάνετε μηνύματα της ομάδας και δεν θα μπορείτε να την ανοίξετε ξανά εκτός αν σας προσθέσουν ξανά.",
+  "chatThread.leaveError": "Δεν ήταν δυνατή η αποχώρηση από την ομάδα. Δοκιμάστε ξανά.",
+  "chatThread.emptyGroup": "Δεν υπάρχουν μηνύματα σε αυτή την ομάδα ακόμα."
 }

@@ -1,5 +1,6 @@
 import { supabase } from './supabase/client';
 import type {
+  GroupCandidate,
   MyPost,
   PostCard,
   Profile,
@@ -183,6 +184,20 @@ export const api = {
     notifyChatsChanged();
   },
   countUnreadThreads: () => rpc<number>('count_unread_threads'),
+  getPostGroupCandidates: (postId: string) =>
+    rpc<GroupCandidate[]>('get_post_group_candidates', { p_post_id: postId }),
+  syncPostGroupMembers: async (postId: string, userIds: string[]) => {
+    const threadId = await rpc<string | null>('sync_post_group_members', {
+      p_post_id: postId,
+      p_user_ids: userIds,
+    });
+    notifyChatsChanged();
+    return threadId;
+  },
+  leaveGroup: async (threadId: string) => {
+    await rpc<void>('leave_group', { p_thread_id: threadId });
+    notifyChatsChanged();
+  },
   getMessages: async (threadId: string) => {
     const { data, error } = await supabase
       .from('messages')

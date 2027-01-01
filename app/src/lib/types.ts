@@ -36,6 +36,13 @@ export interface Profile {
 
 /** Who the caller is in a thread: the post's author, or the one who responded. */
 export type ThreadRole = 'author' | 'responder';
+export type ThreadKind = 'direct' | 'group';
+
+export interface ThreadMember {
+  user_id: string;
+  handle: string;
+  role: 'owner' | 'member';
+}
 
 export interface ThreadSummary {
   thread_id: string;
@@ -44,6 +51,8 @@ export interface ThreadSummary {
   other_handle: string | null;
   last_body: string | null;
   last_at: string | null;
+  kind: ThreadKind;
+  member_count: number;
   unread: boolean;
   my_role: ThreadRole;
 }
@@ -53,6 +62,17 @@ export interface ThreadDetail {
   post_id: string | null;
   post_excerpt: string | null;
   other_handle: string | null;
+  kind: ThreadKind;
+  member_count: number;
+  members: ThreadMember[];
+  is_owner: boolean;
+}
+
+export interface GroupCandidate {
+  group_thread_id: string | null;
+  user_id: string;
+  handle: string;
+  in_group: boolean;
 }
 
 export interface Message {
