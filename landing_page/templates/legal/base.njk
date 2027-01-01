@@ -38,6 +38,7 @@
 
         <nav class="site-nav" aria-label="{{ t('navPrimaryAria') }}">
           <a href="{{ localeHome }}">{{ t('legal.backHome') }}</a>
+          <a href="{{ docsPath }}">{{ t('navDocs') }}</a>
         </nav>
         <nav class="lang-switch" aria-label="{{ t('languageSwitcherAria') }}">
           {% for link in languageLinks %}<a href="{{ link.href }}" lang="{{ link.code }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
@@ -79,6 +80,7 @@
           </a>
 
           <nav class="legal-footer-links" aria-label="{{ t('footer.legalAria') }}">
+            <a href="{{ docsPath }}">{{ t('footer.docs') }}</a>
             <a
               href="{{ legalLinks.privacy }}"
               {% if document === 'privacy' %}aria-current="page"{% endif %}

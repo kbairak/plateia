@@ -21,6 +21,11 @@ runtime translation service, CDN, or third-party request.
 - Normal keys are plain text and are autoescaped. Raw HTML is rejected by validation.
 - Landing copy that explicitly needs inline markup uses a key ending in `_html` (for example
   `hero.lede_html`). Only those keys are rendered with HTML (`| safe` in the Nunjucks template).
+  HTML `_html` values must not contain `<a>` tags with attributes; use a placeholder such as
+  `{link}` and pass the trusted `<a>` snippet from the template.
+- Landing guide copy, figure captions, and image alt text live under `docs.*` in the landing
+  catalog. Guide screenshots live in `landing_page/docs-img/<locale>/`; builds fall back to English
+  screenshots for a locale without its own image directory.
 - Partial translations are allowed: missing keys fall back per key to English. An enabled non-source
   locale with zero reviewed/translated keys fails validation/build.
 - Never put user-generated content (posts, messages, handles, area labels) in catalogs.

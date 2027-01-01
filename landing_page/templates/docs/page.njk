@@ -1,0 +1,334 @@
+{% extends "docs/base.njk" %}
+{% block toc %}
+<nav class="docs-toc" aria-labelledby="docs-toc-title">
+  <p class="docs-toc-title" id="docs-toc-title">{{ t('docs.tocLabel') }}</p>
+  <ol class="docs-toc-list">
+    <li><a href="#what-is-plateia">{{ t('docs.what.title') }}</a></li>
+    <li><a href="#getting-started">{{ t('docs.start.title') }}</a></li>
+    <li><a href="#posting">{{ t('docs.post.title') }}</a></li>
+    <li><a href="#deck">{{ t('docs.deck.title') }}</a></li>
+    <li><a href="#interested">{{ t('docs.interested.title') }}</a></li>
+    <li>
+      <a href="#chats">{{ t('docs.chats.title') }}</a>
+      <ul class="docs-toc-sub">
+        <li><a href="#group-chats">{{ t('docs.chats.groupTitle') }}</a></li>
+      </ul>
+    </li>
+    <li><a href="#notifications">{{ t('docs.notifications.title') }}</a></li>
+    <li><a href="#settings">{{ t('docs.settings.title') }}</a></li>
+    <li><a href="#privacy">{{ t('docs.privacy.title') }}</a></li>
+    <li><a href="#safety">{{ t('docs.safety.title') }}</a></li>
+    <li><a href="#troubleshooting">{{ t('docs.troubleshooting.title') }}</a></li>
+    <li><a href="#contact">{{ t('docs.contact.title') }}</a></li>
+  </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="docs-section" id="what-is-plateia" aria-labelledby="what-is-plateia-title">
+  <h2 id="what-is-plateia-title">
+    {{ t('docs.what.title') }}
+    <a class="docs-anchor" href="#what-is-plateia" aria-label="{{ t('docs.anchorLink', { section: t('docs.what.title') }) }}">#</a>
+  </h2>
+  <p>{{ t('docs.what.intro') }}</p>
+  <ul class="docs-list">
+    <li>{{ t('docs.what.point1_html') | safe }}</li>
+    <li>{{ t('docs.what.point2_html') | safe }}</li>
+    <li>{{ t('docs.what.point3_html') | safe }}</li>
+  </ul>
+  <aside class="docs-callout">
+    <p class="docs-callout-title">{{ t('docs.calloutLabel') }}</p>
+    <p>{{ t('docs.what.callout') }}</p>
+  </aside>
+</section>
+
+<section class="docs-section" id="getting-started" aria-labelledby="getting-started-title">
+  <h2 id="getting-started-title">
+    {{ t('docs.start.title') }}
+    <a class="docs-anchor" href="#getting-started" aria-label="{{ t('docs.anchorLink', { section: t('docs.start.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <h3>{{ t('docs.start.signInTitle') }}</h3>
+      <ol class="docs-steps">
+        <li>{{ t('docs.start.step1_html', { link: '<a href="https://app.getplateia.com">app.getplateia.com</a>' }) | safe }}</li>
+        <li>{{ t('docs.start.step2') }}</li>
+        <li>{{ t('docs.start.step3_html') | safe }}</li>
+      </ol>
+      <p>{{ t('docs.start.passwordNote') }}</p>
+
+      <h3>{{ t('docs.start.profileTitle') }}</h3>
+      <p>{{ t('docs.start.profileP1') }}</p>
+      <p>{{ t('docs.start.profileP2_html') | safe }}</p>
+
+      <h3>{{ t('docs.start.installTitle') }}</h3>
+      <p>{{ t('docs.start.installP_html') | safe }}</p>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/onboarding.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.start.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.start.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="posting" aria-labelledby="posting-title">
+  <h2 id="posting-title">
+    {{ t('docs.post.title') }}
+    <a class="docs-anchor" href="#posting" aria-label="{{ t('docs.anchorLink', { section: t('docs.post.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <p>{{ t('docs.post.intro_html') | safe }}</p>
+      <ul class="docs-list">
+        <li>{{ t('docs.post.item1_html') | safe }}</li>
+        <li>{{ t('docs.post.item2_html') | safe }}</li>
+        <li>{{ t('docs.post.item3_html') | safe }}</li>
+        <li>{{ t('docs.post.item4_html') | safe }}</li>
+        <li>{{ t('docs.post.item5_html') | safe }}</li>
+      </ul>
+      <p>{{ t('docs.post.after_html') | safe }}</p>
+      <aside class="docs-callout">
+        <p class="docs-callout-title">{{ t('docs.calloutLabel') }}</p>
+        <p>{{ t('docs.post.callout') }}</p>
+      </aside>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/post.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.post.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.post.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="deck" aria-labelledby="deck-title">
+  <h2 id="deck-title">
+    {{ t('docs.deck.title') }}
+    <a class="docs-anchor" href="#deck" aria-label="{{ t('docs.anchorLink', { section: t('docs.deck.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <p>{{ t('docs.deck.intro_html') | safe }}</p>
+      <ul class="docs-list">
+        <li>{{ t('docs.deck.item1_html') | safe }}</li>
+        <li>{{ t('docs.deck.item2_html') | safe }}</li>
+        <li>{{ t('docs.deck.item3_html') | safe }}</li>
+        <li>{{ t('docs.deck.item4_html') | safe }}</li>
+        <li>{{ t('docs.deck.item5_html') | safe }}</li>
+      </ul>
+
+      <h3>{{ t('docs.deck.skipTitle') }}</h3>
+      <p>{{ t('docs.deck.skipP_html') | safe }}</p>
+      <p>{{ t('docs.deck.emptyP_html') | safe }}</p>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/deck.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.deck.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.deck.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="interested" aria-labelledby="interested-title">
+  <h2 id="interested-title">
+    {{ t('docs.interested.title') }}
+    <a class="docs-anchor" href="#interested" aria-label="{{ t('docs.anchorLink', { section: t('docs.interested.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <p>{{ t('docs.interested.p1_html') | safe }}</p>
+      <p>{{ t('docs.interested.p2') }}</p>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/interested.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.interested.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.interested.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="chats" aria-labelledby="chats-title">
+  <h2 id="chats-title">
+    {{ t('docs.chats.title') }}
+    <a class="docs-anchor" href="#chats" aria-label="{{ t('docs.anchorLink', { section: t('docs.chats.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <p>{{ t('docs.chats.p1_html') | safe }}</p>
+      <p>{{ t('docs.chats.p2_html') | safe }}</p>
+      <p>{{ t('docs.chats.p3') }}</p>
+
+      <h3 id="group-chats">
+        {{ t('docs.chats.groupTitle') }}
+        <a class="docs-anchor" href="#group-chats" aria-label="{{ t('docs.anchorLink', { section: t('docs.chats.groupTitle') }) }}">#</a>
+      </h3>
+      <p>{{ t('docs.chats.groupP_html') | safe }}</p>
+      <ul class="docs-list">
+        <li>{{ t('docs.chats.groupItem1') }}</li>
+        <li>{{ t('docs.chats.groupItem2') }}</li>
+        <li>{{ t('docs.chats.groupItem3') }}</li>
+      </ul>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/chat.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.chats.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.chats.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="notifications" aria-labelledby="notifications-title">
+  <h2 id="notifications-title">
+    {{ t('docs.notifications.title') }}
+    <a class="docs-anchor" href="#notifications" aria-label="{{ t('docs.anchorLink', { section: t('docs.notifications.title') }) }}">#</a>
+  </h2>
+  <p>{{ t('docs.notifications.p1') }}</p>
+  <ul class="docs-list">
+    <li>{{ t('docs.notifications.item1') }}</li>
+    <li>{{ t('docs.notifications.item2_html') | safe }}</li>
+    <li>{{ t('docs.notifications.item3_html') | safe }}</li>
+  </ul>
+</section>
+
+<section class="docs-section" id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">
+    {{ t('docs.settings.title') }}
+    <a class="docs-anchor" href="#settings" aria-label="{{ t('docs.anchorLink', { section: t('docs.settings.title') }) }}">#</a>
+  </h2>
+  <div class="docs-split">
+    <div class="docs-split-copy">
+      <p>{{ t('docs.settings.intro_html') | safe }}</p>
+      <ul class="docs-list">
+        <li>{{ t('docs.settings.item1_html') | safe }}</li>
+        <li>{{ t('docs.settings.item2_html') | safe }}</li>
+        <li>{{ t('docs.settings.item3_html') | safe }}</li>
+        <li>{{ t('docs.settings.item4_html') | safe }}</li>
+        <li>{{ t('docs.settings.item5_html') | safe }}</li>
+      </ul>
+
+      <h3 id="delete-account">
+        {{ t('docs.settings.deleteTitle') }}
+        <a class="docs-anchor" href="#delete-account" aria-label="{{ t('docs.anchorLink', { section: t('docs.settings.deleteTitle') }) }}">#</a>
+      </h3>
+      <p>{{ t('docs.settings.deleteP_html') | safe }}</p>
+    </div>
+    <figure class="docs-figure">
+      <div class="docs-phone">
+        <img
+          src="/docs/img/{{ docsImageLocale }}/settings.png"
+          width="390"
+          height="844"
+          loading="lazy"
+          decoding="async"
+          alt="{{ t('docs.settings.figureAlt') }}"
+        />
+      </div>
+      <figcaption>{{ t('docs.settings.figureCaption') }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="docs-section" id="privacy" aria-labelledby="privacy-title">
+  <h2 id="privacy-title">
+    {{ t('docs.privacy.title') }}
+    <a class="docs-anchor" href="#privacy" aria-label="{{ t('docs.anchorLink', { section: t('docs.privacy.title') }) }}">#</a>
+  </h2>
+  <ul class="docs-list">
+    <li>{{ t('docs.privacy.item1_html') | safe }}</li>
+    <li>{{ t('docs.privacy.item2_html') | safe }}</li>
+    <li>{{ t('docs.privacy.item3_html') | safe }}</li>
+    <li>{{ t('docs.privacy.item4_html') | safe }}</li>
+  </ul>
+  {% set privacyLink = '<a href="' ~ legalLinks.privacy ~ '">' ~ t('footer.privacy') ~ '</a>' %}
+  {% set termsLink = '<a href="' ~ legalLinks.terms ~ '">' ~ t('footer.terms') ~ '</a>' %}
+  <p>{{ t('docs.privacy.legalP_html', { privacyLink: privacyLink, termsLink: termsLink }) | safe }}</p>
+</section>
+
+<section class="docs-section" id="safety" aria-labelledby="safety-title">
+  <h2 id="safety-title">
+    {{ t('docs.safety.title') }}
+    <a class="docs-anchor" href="#safety" aria-label="{{ t('docs.anchorLink', { section: t('docs.safety.title') }) }}">#</a>
+  </h2>
+
+  <h3>{{ t('docs.safety.reportTitle') }}</h3>
+  <p>{{ t('docs.safety.reportP_html') | safe }}</p>
+
+  <h3>{{ t('docs.safety.blockTitle') }}</h3>
+  <p>{{ t('docs.safety.blockP_html') | safe }}</p>
+  <p>{{ t('docs.safety.noteP') }}</p>
+</section>
+
+<section class="docs-section" id="troubleshooting" aria-labelledby="troubleshooting-title">
+  <h2 id="troubleshooting-title">
+    {{ t('docs.troubleshooting.title') }}
+    <a class="docs-anchor" href="#troubleshooting" aria-label="{{ t('docs.anchorLink', { section: t('docs.troubleshooting.title') }) }}">#</a>
+  </h2>
+
+  <h3>{{ t('docs.troubleshooting.codeTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.codeP_html') | safe }}</p>
+
+  <h3>{{ t('docs.troubleshooting.emptyTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.emptyP_html') | safe }}</p>
+
+  <h3>{{ t('docs.troubleshooting.addressTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.addressP_html') | safe }}</p>
+
+  <h3>{{ t('docs.troubleshooting.notifyTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.notifyP_html') | safe }}</p>
+
+  <h3>{{ t('docs.troubleshooting.chatTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.chatP_html') | safe }}</p>
+
+  <h3>{{ t('docs.troubleshooting.loadTitle') }}</h3>
+  <p>{{ t('docs.troubleshooting.loadP') }}</p>
+</section>
+
+<section class="docs-section" id="contact" aria-labelledby="contact-title">
+  <h2 id="contact-title">
+    {{ t('docs.contact.title') }}
+    <a class="docs-anchor" href="#contact" aria-label="{{ t('docs.anchorLink', { section: t('docs.contact.title') }) }}">#</a>
+  </h2>
+  {% set emailLink = '<a href="mailto:info@getplateia.com">info@getplateia.com</a>' %}
+  <p>{{ t('docs.contact.p_html', { emailLink: emailLink }) | safe }}</p>
+</section>
+{% endblock %}

@@ -53,6 +53,19 @@ function legalPath(document, locale, sourceLocale) {
   return locale === sourceLocale ? `/${document}` : `/${locale}/${document}`;
 }
 
+function docsPagePath(locale, sourceLocale) {
+  return locale === sourceLocale ? '/docs/' : `/${locale}/docs/`;
+}
+
+function docsTemplatePath(templatesDir) {
+  return path.join(templatesDir, 'docs', 'page.njk');
+}
+
+function docsImageLocale(assetsDir, locale, sourceLocale) {
+  const localeDir = path.join(assetsDir, 'docs-img', locale);
+  return fs.existsSync(localeDir) ? locale : sourceLocale;
+}
+
 export async function buildLanding(options = {}) {
   const config = loadSurfaceConfig('landing');
   const sourceLocale = options.sourceLocale ?? config.sourceLocale;
@@ -69,6 +82,12 @@ export async function buildLanding(options = {}) {
   if (!enabledLocales.includes(sourceLocale)) {
     throw new Error('landing build: source locale must be included in enabledLocales');
   }
+
+  const docsEnabled = fs.existsSync(docsTemplatePath(templatesDir));
+  if (!docsEnabled) {
+    throw new Error('landing build: missing shared docs template');
+  }
+  const docsLocales = enabledLocales;
 
   const catalogs = {};
   for (const locale of enabledLocales) {
@@ -107,6 +126,9 @@ export async function buildLanding(options = {}) {
     const legalLinks = Object.fromEntries(
       LEGAL_DOCUMENTS.map((document) => [document, legalPath(document, locale, sourceLocale)]),
     );
+    const docsLink = docsLocales.includes(locale)
+      ? docsPagePath(locale, sourceLocale)
+      : docsPagePath(sourceLocale, sourceLocale);
     const pathForLocale = localePath(locale, sourceLocale);
     const canonicalUrl = `${siteUrl}${pathForLocale}`;
     const alternates = [
@@ -137,6 +159,7 @@ export async function buildLanding(options = {}) {
       alternates,
       languageLinks,
       legalLinks,
+      docsPath: docsLink,
       scriptI18nJson: escapeJsonForScript(scriptI18n),
       countLabelInitial: countLabels[0],
     });
@@ -179,6 +202,7 @@ export async function buildLanding(options = {}) {
         alternates: legalAlternates,
         languageLinks: legalLanguageLinks,
         legalLinks,
+        docsPath: docsLink,
         localeHome: pathForLocale,
         pageTitle: t(`legal.${document}.metaTitle`),
         heading: t(`legal.${document}.heading`),
@@ -199,6 +223,54 @@ export async function buildLanding(options = {}) {
         languageLinks: legalLanguageLinks,
       });
     }
+
+    if (docsLocales.includes(locale)) {
+      const docsCanonicalPath = docsPagePath(locale, sourceLocale);
+      const docsCanonicalUrl = `${siteUrl}${docsCanonicalPath}`;
+      const docsAlternates = [
+        ...docsLocales.map((alt) => ({
+          hreflang: alt,
+          href: `${siteUrl}${docsPagePath(alt, sourceLocale)}`,
+        })),
+        {
+          hreflang: 'x-default',
+          href: `${siteUrl}${docsPagePath(sourceLocale, sourceLocale)}`,
+        },
+      ];
+      const docsLanguageLinks = docsLocales.map((alt) => ({
+        code: alt,
+        href: docsPagePath(alt, sourceLocale),
+        label: catalogs[alt][`language.${alt}`] ?? alt,
+        current: alt === locale,
+      }));
+      const docsHtml = env.render('docs/page.njk', {
+        locale,
+        canonicalUrl: docsCanonicalUrl,
+        alternates: docsAlternates,
+        languageLinks: docsLanguageLinks,
+        legalLinks,
+        localeHome: pathForLocale,
+        docsPath: docsCanonicalPath,
+        docsImageLocale: docsImageLocale(assetsDir, locale, sourceLocale),
+        pageTitle: t('docs.metaTitle'),
+        heading: t('docs.heading'),
+        metaDescription: t('docs.metaDescription'),
+      });
+      const docsOut = path.join(
+        outDir,
+        locale === sourceLocale ? 'docs/index.html' : `${locale}/docs/index.html`,
+      );
+      fs.mkdirSync(path.dirname(docsOut), { recursive: true });
+      fs.writeFileSync(docsOut, docsHtml, 'utf8');
+      outputs.push({
+        locale,
+        document: 'docs',
+        file: docsOut,
+        canonicalUrl: docsCanonicalUrl,
+        alternates: docsAlternates,
+        languageLinks: docsLanguageLinks,
+      });
+    }
   }
 
   for (const asset of ['styles.css', 'script.js', 'favicon.svg']) {
@@ -212,6 +284,11 @@ export async function buildLanding(options = {}) {
   const fontsDir = path.join(assetsDir, 'fonts');
   if (fs.existsSync(fontsDir)) {
     fs.cpSync(fontsDir, path.join(outDir, 'fonts'), { recursive: true });
+  }
+
+  const docsImgDir = path.join(assetsDir, 'docs-img');
+  if (fs.existsSync(docsImgDir)) {
+    fs.cpSync(docsImgDir, path.join(outDir, 'docs/img'), { recursive: true });
   }
 
   logger.log(

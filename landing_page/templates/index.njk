@@ -69,6 +69,7 @@
           <a href="#how">{{ t('navHow') }}</a>
           <a href="#why">{{ t('navWhy') }}</a>
           <a href="#honest-note">{{ t('navHonest') }}</a>
+          <a href="{{ docsPath }}">{{ t('navDocs') }}</a>
         </nav>
         <nav class="lang-switch" aria-label="{{ t('languageSwitcherAria') }}">
           {% for link in languageLinks %}<a href="{{ link.href }}" lang="{{ link.code }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>{% endfor %}
@@ -513,6 +514,7 @@
         <div class="footer-bottom">
           <p>{{ t('footer.copyright') }}</p>
           <nav class="footer-legal" aria-label="{{ t('footer.legalAria') }}">
+            <a href="{{ docsPath }}">{{ t('footer.docs') }}</a>
             <a href="{{ legalLinks.privacy }}">{{ t('footer.privacy') }}</a>
             <a href="{{ legalLinks.terms }}">{{ t('footer.terms') }}</a>
             <a href="mailto:info@getplateia.com">{{ t('footer.contact') }}</a>

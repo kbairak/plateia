@@ -55,6 +55,35 @@ describe('landing build', () => {
     expect(privacyEl).toContain('Πολιτική Απορρήτου');
     expect(termsEn).toContain('Terms of Use');
     expect(termsEl).toContain('Όροι Χρήσης');
+    const docsEn = fs.readFileSync(path.join(outDir, 'docs/index.html'), 'utf8');
+    const docsEl = fs.readFileSync(path.join(outDir, 'el/docs/index.html'), 'utf8');
+    expect(docsEn).toContain('<html lang="en">');
+    expect(docsEn).toContain('The Plateia guide');
+    expect(docsEn).toContain('rel="canonical" href="https://getplateia.com/docs/"');
+    expect(docsEn).toContain('hreflang="en" href="https://getplateia.com/docs/"');
+    expect(docsEn).toContain('hreflang="el" href="https://getplateia.com/el/docs/"');
+    expect(docsEn).toContain('hreflang="x-default" href="https://getplateia.com/docs/"');
+    expect(docsEn).toContain('href="/el/docs/"');
+    expect(docsEn).toContain('href="/privacy"');
+    expect(docsEn).toContain('href="/terms"');
+    expect(docsEn).toContain('src="/docs/img/en/deck.png"');
+    expect(docsEl).toContain('<html lang="el">');
+    expect(docsEl).toContain('Ο οδηγός του Plateia');
+    expect(docsEl).toContain('rel="canonical" href="https://getplateia.com/el/docs/"');
+    expect(docsEl).toContain('hreflang="en" href="https://getplateia.com/docs/"');
+    expect(docsEl).toContain('hreflang="el" href="https://getplateia.com/el/docs/"');
+    expect(docsEl).toContain('href="/docs/"');
+    expect(docsEl).toContain('href="/el/privacy"');
+    expect(docsEl).toContain('src="/docs/img/el/deck.png"');
+    expect(fs.existsSync(path.join(outDir, 'docs/img/en/deck.png'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'docs/img/el/deck.png'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'docs/img/en/onboarding.png'))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, 'docs/img/el/onboarding.png'))).toBe(true);
+    expect(en).toContain('href="/docs/"');
+    expect(el).toContain('href="/el/docs/"');
+    expect(privacyEn).toContain('href="/docs/"');
+    expect(privacyEl).toContain('href="/el/docs/"');
+    expect(termsEn).toContain('href="/docs/"');
     expect(privacyEn).toContain('rel="canonical" href="https://getplateia.com/privacy"');
     expect(privacyEl).toContain('rel="canonical" href="https://getplateia.com/el/privacy"');
     expect(privacyEn).toContain('hreflang="el" href="https://getplateia.com/el/privacy"');
@@ -72,6 +101,27 @@ describe('landing build', () => {
       expect(html).not.toContain('fonts.googleapis.com');
       expect(html).not.toContain('fonts.gstatic.com');
     }
+  });
+
+  it('docs pages have unique ids, identical section anchors, and resolving fragments', async () => {
+    const outDir = tempDir();
+    await buildLanding({ outDir, enabledLocales: ['en', 'el'], logger: { log() {}, warn() {} } });
+    const docsEn = fs.readFileSync(path.join(outDir, 'docs/index.html'), 'utf8');
+    const docsEl = fs.readFileSync(path.join(outDir, 'el/docs/index.html'), 'utf8');
+    for (const docs of [docsEn, docsEl]) {
+      const ids = [...docs.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+      expect(new Set(ids).size).toBe(ids.length);
+      const fragmentHrefs = [...docs.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
+      for (const fragment of fragmentHrefs) expect(ids).toContain(fragment);
+      const sectionIds = [...docs.matchAll(/<section class="docs-section" id="([^"]+)"/g)].map(
+        (match) => match[1],
+      );
+      expect(sectionIds.length).toBeGreaterThan(1);
+      for (const sectionId of sectionIds) expect(fragmentHrefs).toContain(sectionId);
+    }
+    const sectionIds = (docs) =>
+      [...docs.matchAll(/<section class="docs-section" id="([^"]+)"/g)].map((match) => match[1]);
+    expect(sectionIds(docsEl)).toEqual(sectionIds(docsEn));
   });
 
   it('keeps autoescaping for normal strings and allows trusted _html only', async () => {

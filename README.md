@@ -470,13 +470,19 @@ built-in SMTP is not for production.
 ### Contact mailbox and Resend Inbox
 
 - Keep domain registration at Papaki and DNS at Cloudflare.
-- Keep Resend's sending records on `send.getplateia.com`; do not disturb them when changing root MX.
+
+- Keep Resend's sending records on `send.getplateia.com`; do not disturb them when changing root
+  MX.
+
 - Enable receiving on the verified `getplateia.com` domain, create a Resend Inbox for
   `info@getplateia.com`, and point root MX at Resend's receiving MX instead of the unused Papaki
   mail host.
+
 - Verify: external email to `info@getplateia.com` appears in Resend and can be replied to; Supabase
   email-code sign-in still delivers.
+
 - No app webhook/backend inbox is needed; read and reply from the Resend Inbox dashboard.
+
 - Legal pages live at `/privacy`, `/terms`, `/el/privacy`, `/el/terms` and link from the landing
   footer and login notice.
 
@@ -536,17 +542,9 @@ category/tag filters, map UI.
 
 ### Main
 
-- [ ] Reports (post or user, maybe only post)
-
 - [ ] Moderation UI
 
-- [x] Docs under landing page
-
-- [x] Terms and other documents
-
-- [ ] Change post's NSFW after posting
-
-- [ ] NSFW posts must be marked
+- [ ] Docs under landing page
 
 ### Correctness & housekeeping
 
