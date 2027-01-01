@@ -13,7 +13,7 @@
 
 - Right-swipe adds to an **Interested** shortlist; **Start chat** opens a live, text-only thread.
 
-- Report / block, TTL expiry, and an installable PWA.
+- TTL expiry, Web Push notifications, and an installable PWA.
 
 Product decisions live in [`DESIGN.md`](./DESIGN.md); the implementation plan is
 [`PLAN.md`](./PLAN.md); taking it public is [`ROADMAP.md`](./ROADMAP.md).
@@ -510,9 +510,9 @@ keep the swapping-in a backup provider's SMTP credentials documented and fast.
 ## Status
 
 MVP complete: auth, onboarding, post composer, cards/list deck with filters, Interested shortlist,
-live chat, report/block, TTL expiry, installable PWA, and Web Push notifications. Deferred (see
-`DESIGN.md`): chat media, phone-OTP verification badge, reviews, payments, native wrappers,
-category/tag filters, map UI.
+live chat, TTL expiry, installable PWA, and Web Push notifications. Reports and blocking were
+removed from schema and UI pending a clean-slate redesign. Deferred (see `DESIGN.md`): chat media,
+phone-OTP verification badge, reviews, payments, native wrappers, category/tag filters, map UI.
 
 ---
 
@@ -563,8 +563,8 @@ _Deferred_.
 - [ ] **Sign out everywhere.** Individual account deletion cascades sessions, but there is no
       separate "sign out all devices" control outside deletion.
 
-- [ ] **Moderation review UI.** Reports already queue to `public.reports`; there is no screen to
-      act on them.
+- [ ] **Moderation redesign.** Reports and blocking were removed from schema and UI to start
+      fresh; add the schema/UI design when ready.
 
 - [x] Landing page
 

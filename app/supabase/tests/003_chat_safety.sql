@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(9);
+  plan(8);
 SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
 CREATE temp TABLE target AS
@@ -93,55 +93,6 @@ SELECT
             target)),
         1,
         'repeat start_chat does not create a second thread');
--- Three distinct reports auto-hide the post.
-INSERT INTO auth.users(id, instance_id, aud, role, email, created_at, updated_at)
-SELECT
-  gen_random_uuid(),
-  '00000000-0000-0000-0000-000000000000',
-  'authenticated',
-  'authenticated',
-  'reporter' || g || '@example.com',
-  now(),
-  now()
-FROM
-  generate_series(1, 3) g;
-INSERT INTO public.reports(reporter_id, post_id, reason)
-SELECT
-  u.id,
-(
-    SELECT
-      id
-    FROM
-      target),
-  'test'
-FROM
-  auth.users u
-WHERE
-  u.email LIKE 'reporter%@example.com';
-SELECT
-  ok((
-      SELECT
-        hidden_at IS NOT NULL
-      FROM
-        public.posts
-      WHERE
-        id =(
-          SELECT
-            id
-          FROM
-            target))
-        AND (
-          SELECT
-            report_count >= 3
-          FROM
-            public.posts
-          WHERE
-            id =(
-              SELECT
-                id
-              FROM
-                target)),
-            'three reports hide the post');
 SELECT
   *
 FROM

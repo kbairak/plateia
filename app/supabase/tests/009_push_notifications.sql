@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(26);
+  plan(25);
 -- RPC lifecycle: upsert by endpoint, refresh last_seen, delete scoped to caller.
 SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
@@ -278,48 +278,6 @@ SELECT
             q_mark)),
         0,
         'stale subscriptions queue nothing');
--- Fresh subscriptions but a block either way queue nothing.
-UPDATE
-  public.push_subscriptions
-SET
-  last_seen = now()
-WHERE
-  user_id = '11111111-1111-1111-1111-111111111111';
-INSERT INTO public.blocks(blocker_id, blocked_id)
-  VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
-UPDATE
-  q_mark
-SET
-  id =(
-    SELECT
-      COALESCE(max(id), 0)
-    FROM
-      net.http_request_queue);
-INSERT INTO public.messages(thread_id, sender_id, body)
-  VALUES ((
-      SELECT
-        id
-      FROM
-        thread_fixture),
-      '22222222-2222-2222-2222-222222222222',
-      'blocked');
-SELECT
-  is((
-      SELECT
-        count(*)::int
-      FROM
-        net.http_request_queue
-      WHERE
-        id >(
-          SELECT
-            id
-          FROM
-            q_mark)),
-        0,
-        'blocked thread queues nothing');
-DELETE FROM public.blocks
-WHERE blocker_id = '11111111-1111-1111-1111-111111111111'
-  AND blocked_id = '22222222-2222-2222-2222-222222222222';
 -- No subscription queues nothing.
 DELETE FROM public.push_subscriptions
 WHERE user_id = '11111111-1111-1111-1111-111111111111';

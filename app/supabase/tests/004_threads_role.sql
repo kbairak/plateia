@@ -27,7 +27,7 @@ SELECT
   is(public.count_my_interested(),
     1,
     'shortlist badge counts an unacted swipe');
--- The shortlist reports whether a thread already exists for the post.
+-- The shortlist indicates whether a thread already exists for the post.
 SELECT
   is((
       SELECT

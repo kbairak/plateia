@@ -1,12 +1,14 @@
--- 0001_init.sql — Plateia: complete schema.
+-- 0001_init.sql — Plateia: complete schema (no moderation/report/block surface).
 --
--- Consolidated from the original 0001–0009 migrations into a single file that
--- represents the final state of the database: types, tables, indexes, triggers,
--- row level security, the public RPC surface, realtime publication, and TTL
--- expiry. Safe to run on a fresh database; `supabase db reset` applies it whole.
+-- Consolidated baseline: types, tables, indexes, triggers, row level security,
+-- the public RPC surface, web push, account deletion, profile locale, realtime
+-- publication, and TTL expiry. Safe to run on a fresh database;
+-- `supabase db reset` applies it whole.
 CREATE SCHEMA IF NOT EXISTS extensions;
 
 CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
+
+CREATE EXTENSION IF NOT EXISTS pg_net;
 
 DO $$
 BEGIN
@@ -40,6 +42,7 @@ CREATE TABLE IF NOT EXISTS public.profiles(
   location extensions.geography(Point, 4326),
   area_label text,
   languages text[] NOT NULL DEFAULT '{}'::text[] CHECK (COALESCE(array_length(languages, 1), 0) >= 1),
+  locale text,
   verified boolean NOT NULL DEFAULT FALSE,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -57,8 +60,6 @@ CREATE TABLE IF NOT EXISTS public.posts(
   location extensions.geography(Point, 4326),
   status public.post_status NOT NULL DEFAULT 'open',
   expires_at timestamptz NOT NULL,
-  hidden_at timestamptz,
-  report_count integer NOT NULL DEFAULT 0,
   interested_count integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -108,28 +109,6 @@ CREATE TABLE IF NOT EXISTS public.messages(
 
 CREATE INDEX IF NOT EXISTS messages_thread_idx ON public.messages(thread_id, created_at);
 
--- reports --------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.reports(
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  reporter_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  post_id uuid NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
-  reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 1 AND 200),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (reporter_id, post_id)
-);
-
-CREATE INDEX IF NOT EXISTS reports_post_idx ON public.reports(post_id);
-
--- blocks ---------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.blocks(
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  blocked_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (blocker_id, blocked_id),
-  CONSTRAINT blocks_no_self CHECK (blocker_id <> blocked_id)
-);
-
 -- thread_reads ---------------------------------------------------------------
 -- Per-thread read marks, so the chat list can flag unread chats and the nav can
 -- badge how many have unread messages. "Unread" is derived, not stored as a
@@ -142,6 +121,22 @@ CREATE TABLE IF NOT EXISTS public.thread_reads(
   last_read_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (thread_id, user_id)
 );
+
+-- push subscriptions ---------------------------------------------------------
+-- One row per browser/device subscription. RPC-only for client roles.
+CREATE TABLE IF NOT EXISTS public.push_subscriptions(
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  endpoint text NOT NULL UNIQUE,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  platform text NOT NULL DEFAULT 'web',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS push_subscriptions_user_last_seen_idx ON public.push_subscriptions(user_id, last_seen);
+
+CREATE INDEX IF NOT EXISTS push_subscriptions_last_seen_idx ON public.push_subscriptions(last_seen);
 
 -- triggers -------------------------------------------------------------------
 -- derived counters and timestamps
@@ -217,34 +212,6 @@ CREATE TRIGGER swipes_count
   FOR EACH ROW
   EXECUTE FUNCTION public.tg_swipe_count();
 
--- report_count + auto-hide after 3 distinct reports (never un-hides)
-CREATE OR REPLACE FUNCTION public.tg_report_count()
-  RETURNS TRIGGER
-  LANGUAGE plpgsql
-  AS $$
-BEGIN
-  UPDATE
-    public.posts
-  SET
-    report_count = report_count + 1,
-    hidden_at = CASE WHEN report_count + 1 >= 3 THEN
-      COALESCE(hidden_at, now())
-    ELSE
-      hidden_at
-    END
-  WHERE
-    id = NEW.post_id;
-  RETURN NEW;
-END
-$$;
-
-DROP TRIGGER IF EXISTS reports_count ON public.reports;
-
-CREATE TRIGGER reports_count
-  AFTER INSERT ON public.reports
-  FOR EACH ROW
-  EXECUTE FUNCTION public.tg_report_count();
-
 -- row level security ---------------------------------------------------------
 -- Public reads go through SECURITY DEFINER functions; direct table reads are
 -- owner/member scoped only.
@@ -258,11 +225,9 @@ ALTER TABLE public.threads ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 
-ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
-
-ALTER TABLE public.blocks ENABLE ROW LEVEL SECURITY;
-
 ALTER TABLE public.thread_reads ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
 
 -- profiles: only your own row is directly readable
 DROP POLICY IF EXISTS profiles_select_own ON public.profiles;
@@ -308,7 +273,7 @@ CREATE POLICY messages_select_member ON public.messages
       AND (auth.uid() = t.participant_a
       OR auth.uid() = t.participant_b)));
 
--- messages: participants write, as themselves, and never while blocked either way
+-- messages: participants write, as themselves
 DROP POLICY IF EXISTS messages_insert_member ON public.messages;
 
 CREATE POLICY messages_insert_member ON public.messages
@@ -322,30 +287,7 @@ CREATE POLICY messages_insert_member ON public.messages
     WHERE
       t.id = messages.thread_id
       AND (auth.uid() = t.participant_a
-      OR auth.uid() = t.participant_b)
-      AND NOT EXISTS (
-        SELECT
-          1
-        FROM
-          public.blocks b
-        WHERE (b.blocker_id = t.participant_a
-        AND b.blocked_id = t.participant_b)
-        OR (b.blocker_id = t.participant_b
-        AND b.blocked_id = t.participant_a))));
-
--- reports: your own
-DROP POLICY IF EXISTS reports_select_own ON public.reports;
-
-CREATE POLICY reports_select_own ON public.reports
-  FOR SELECT
-  USING (auth.uid() = reporter_id);
-
--- blocks: your own
-DROP POLICY IF EXISTS blocks_select_own ON public.blocks;
-
-CREATE POLICY blocks_select_own ON public.blocks
-  FOR SELECT
-  USING (auth.uid() = blocker_id);
+      OR auth.uid() = t.participant_b)));
 
 -- functions ------------------------------------------------------------------
 -- Public read/mutate RPCs (SECURITY DEFINER). All run with a pinned search_path
@@ -384,9 +326,50 @@ BEGIN
     DO UPDATE SET
       handle = EXCLUDED.handle,
       languages = EXCLUDED.languages,
-      location = COALESCE(EXCLUDED.location, public.profiles.location),
+      location = CASE WHEN EXCLUDED.location IS NOT NULL THEN
+        EXCLUDED.location
+      WHEN btrim(COALESCE(p_area_label, '')) IS DISTINCT FROM btrim(COALESCE(public.profiles.area_label, '')) THEN
+        NULL
+      ELSE
+        public.profiles.location
+      END,
       area_label = COALESCE(EXCLUDED.area_label, public.profiles.area_label),
       updated_at = now();
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_my_locale(p_locale text)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_locale text := btrim(p_locale);
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'not_authenticated'
+      USING ERRCODE = '28000';
+  END IF;
+  IF v_locale = '' THEN
+    v_locale := NULL;
+  END IF;
+  IF v_locale IS NOT NULL AND v_locale !~ '^[a-z]{2,3}(-[A-Za-z0-9]+)*$' THEN
+    RAISE EXCEPTION 'invalid_locale'
+      USING ERRCODE = '22023';
+  END IF;
+  UPDATE
+    public.profiles
+  SET
+    locale = v_locale,
+    updated_at = now()
+  WHERE
+    id = v_uid;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'profile_required'
+      USING ERRCODE = '22023';
+  END IF;
 END
 $$;
 
@@ -399,7 +382,7 @@ CREATE OR REPLACE FUNCTION public.create_post(p_text text, p_ttl_seconds integer
   AS $$
 DECLARE
   v_uid uuid := auth.uid();
-  v_allowed integer[] := ARRAY[3600, 86400, 259200, 604800, 1209600, 2592000];
+  v_allowed integer[] := ARRAY[300, 1800, 3600, 10800, 21600, 43200, 86400, 259200, 604800, 1209600, 2592000];
   v_recent integer;
   v_remote boolean := COALESCE(p_is_remote, FALSE);
   v_loc extensions.geography;
@@ -564,7 +547,6 @@ BEGIN
     WHERE
       p.status = 'open'
       AND p.expires_at > now()
-      AND p.hidden_at IS NULL
       AND p.author_id <> v_uid
       AND NOT EXISTS (
         SELECT
@@ -574,15 +556,6 @@ BEGIN
         WHERE
           s.post_id = p.id
           AND s.user_id = v_uid)
-        AND NOT EXISTS (
-          SELECT
-            1
-          FROM
-            public.blocks b
-          WHERE (b.blocker_id = v_uid
-            AND b.blocked_id = p.author_id)
-          OR (b.blocker_id = p.author_id
-            AND b.blocked_id = v_uid))
         AND (p_include_nsfw
           OR p.nsfw = FALSE)
         AND (p_languages IS NULL
@@ -686,7 +659,7 @@ BEGIN
     RAISE EXCEPTION 'own_post'
       USING ERRCODE = 'P0001';
   END IF;
-  IF v_post.status <> 'open' OR v_post.expires_at <= now() OR v_post.hidden_at IS NOT NULL THEN
+  IF v_post.status <> 'open' OR v_post.expires_at <= now() THEN
     RAISE EXCEPTION 'post_unavailable'
       USING ERRCODE = 'P0001';
   END IF;
@@ -809,9 +782,7 @@ BEGIN
       s.user_id = v_uid
       AND s.direction = 'interested'
       AND p.status = 'open'
-      AND p.expires_at > now()
-      AND p.hidden_at IS NULL
-)
+      AND p.expires_at > now())
   SELECT
     b.id,
     b.text,
@@ -859,7 +830,6 @@ CREATE OR REPLACE FUNCTION public.count_my_interested()
     AND s.direction = 'interested'
     AND p.status = 'open'
     AND p.expires_at > now()
-    AND p.hidden_at IS NULL
     AND NOT EXISTS(
       SELECT
         1
@@ -924,7 +894,7 @@ BEGIN
     RAISE EXCEPTION 'post_unavailable'
       USING ERRCODE = 'P0001';
   END IF;
-  IF v_post.status <> 'open' OR v_post.expires_at <= now() OR v_post.hidden_at IS NOT NULL THEN
+  IF v_post.status <> 'open' OR v_post.expires_at <= now() THEN
     RAISE EXCEPTION 'post_unavailable'
       USING ERRCODE = 'P0001';
   END IF;
@@ -982,7 +952,6 @@ CREATE OR REPLACE FUNCTION public.get_my_threads(p_limit integer DEFAULT NULL, p
     other_handle text,
     last_body text,
     last_at timestamptz,
-    blocked boolean,
     unread boolean,
     my_role text,
     row_cursor text)
@@ -1083,41 +1052,32 @@ ROWS AS (
       SELECT
         1
       FROM
-        public.blocks b
-      WHERE (b.blocker_id = v_uid
-        AND b.blocked_id = mine.other_id)
-      OR (b.blocker_id = mine.other_id
-        AND b.blocked_id = v_uid)) AS blocked,
-  EXISTS (
-    SELECT
-      1
-    FROM
-      public.messages m
-    WHERE
-      m.thread_id = mine.id
-      AND m.sender_id <> v_uid
-      AND m.created_at > COALESCE((
+        public.messages m
+      WHERE
+        m.thread_id = mine.id
+        AND m.sender_id <> v_uid
+        AND m.created_at > COALESCE((
+          SELECT
+            r.last_read_at
+          FROM public.thread_reads r
+        WHERE
+          r.thread_id = mine.id
+          AND r.user_id = v_uid), 'epoch'::timestamptz)) AS unread,
+      CASE WHEN EXISTS (
         SELECT
-          r.last_read_at
-        FROM public.thread_reads r
-      WHERE
-        r.thread_id = mine.id
-        AND r.user_id = v_uid), 'epoch'::timestamptz)) AS unread,
-    CASE WHEN EXISTS (
-      SELECT
-        1
-      FROM
-        public.posts p
-      WHERE
-        p.id = mine.post_id
-        AND p.author_id = v_uid) THEN
-      'author'
-    ELSE
-      'responder'
-    END AS my_role,
-    - EXTRACT(EPOCH FROM COALESCE(mine.last_msg_at, mine.created_at)) AS neg_epoch
-  FROM
-    mine
+          1
+        FROM
+          public.posts p
+        WHERE
+          p.id = mine.post_id
+          AND p.author_id = v_uid) THEN
+        'author'
+      ELSE
+        'responder'
+      END AS my_role,
+      - EXTRACT(EPOCH FROM COALESCE(mine.last_msg_at, mine.created_at)) AS neg_epoch
+    FROM
+      mine
 )
 SELECT
   r.id,
@@ -1126,7 +1086,6 @@ SELECT
   r.other_handle,
   r.last_body,
   r.last_at,
-  r.blocked,
   r.unread,
   r.my_role,
   format('%s|%s', r.neg_epoch, r.id)
@@ -1151,8 +1110,7 @@ CREATE OR REPLACE FUNCTION public.get_thread(p_thread_id uuid)
     thread_id uuid,
     post_id uuid,
     post_excerpt text,
-    other_handle text,
-    blocked boolean)
+    other_handle text)
   LANGUAGE plpgsql
   SECURITY DEFINER
   SET search_path = public,
@@ -1218,16 +1176,7 @@ BEGIN
       pr.id = v_other)
   ELSE
     NULL
-  END,
-  EXISTS (
-    SELECT
-      1
-    FROM
-      public.blocks b
-    WHERE (b.blocker_id = v_uid
-      AND b.blocked_id = v_other)
-    OR (b.blocker_id = v_other
-      AND b.blocked_id = v_uid));
+  END;
 END
 $$;
 
@@ -1266,8 +1215,79 @@ END IF;
 END
 $$;
 
--- how many of my threads have unread messages (nav badge) ----------------------
-CREATE OR REPLACE FUNCTION public.count_unread_threads()
+-- Save/upsert the caller's subscription by endpoint. A device signing into a
+-- different account re-owns its endpoint row instead of duplicating it.
+CREATE OR REPLACE FUNCTION public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text, p_platform text DEFAULT 'web')
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'not_authenticated'
+      USING ERRCODE = '28000';
+  END IF;
+  IF p_endpoint IS NULL OR p_endpoint !~ '^https://' OR char_length(p_endpoint) > 2048 THEN
+    RAISE EXCEPTION 'invalid_subscription'
+      USING ERRCODE = '22023';
+  END IF;
+  IF p_p256dh IS NULL OR char_length(btrim(p_p256dh)) = 0 OR char_length(p_p256dh) > 512 THEN
+    RAISE EXCEPTION 'invalid_subscription'
+      USING ERRCODE = '22023';
+  END IF;
+  IF p_auth IS NULL OR char_length(btrim(p_auth)) = 0 OR char_length(p_auth) > 512 THEN
+    RAISE EXCEPTION 'invalid_subscription'
+      USING ERRCODE = '22023';
+  END IF;
+  IF p_platform IS NULL OR p_platform !~ '^[a-z0-9_-]{1,20}$' THEN
+    RAISE EXCEPTION 'invalid_subscription'
+      USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.push_subscriptions(user_id, endpoint, p256dh, auth, platform, created_at, last_seen)
+    VALUES (v_uid, p_endpoint, btrim(p_p256dh), btrim(p_auth), p_platform, now(), now())
+  ON CONFLICT (endpoint)
+    DO UPDATE SET
+      user_id = EXCLUDED.user_id,
+      p256dh = EXCLUDED.p256dh,
+      auth = EXCLUDED.auth,
+      platform = EXCLUDED.platform,
+      last_seen = now();
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_push_subscription(p_endpoint text)
+  RETURNS void
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'not_authenticated'
+      USING ERRCODE = '28000';
+  END IF;
+  DELETE FROM public.push_subscriptions s
+  WHERE s.endpoint = p_endpoint
+    AND s.user_id = v_uid;
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.save_push_subscription(text, text, text, text) FROM public, anon;
+
+GRANT EXECUTE ON FUNCTION public.save_push_subscription(text, text, text, text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.delete_push_subscription(text) FROM public, anon;
+
+GRANT EXECUTE ON FUNCTION public.delete_push_subscription(text) TO authenticated;
+
+-- Unread model: one parameterized helper shared by the RPC, trigger and badge.
+CREATE OR REPLACE FUNCTION public._unread_thread_count_for(p_user uuid)
   RETURNS integer
   LANGUAGE sql
   SECURITY DEFINER
@@ -1277,8 +1297,8 @@ CREATE OR REPLACE FUNCTION public.count_unread_threads()
     count(*)::int
   FROM
     public.threads t
-  WHERE(t.participant_a = auth.uid()
-    OR t.participant_b = auth.uid())
+  WHERE(t.participant_a = p_user
+    OR t.participant_b = p_user)
   AND EXISTS(
     SELECT
       1
@@ -1286,15 +1306,152 @@ CREATE OR REPLACE FUNCTION public.count_unread_threads()
       public.messages m
     WHERE
       m.thread_id = t.id
-      AND m.sender_id <> auth.uid()
+      AND m.sender_id <> p_user
       AND m.created_at > COALESCE((
         SELECT
           r.last_read_at
         FROM public.thread_reads r
         WHERE
           r.thread_id = t.id
-          AND r.user_id = auth.uid()), 'epoch'::timestamptz));
+          AND r.user_id = p_user), 'epoch'::timestamptz));
 $$;
+
+REVOKE ALL ON FUNCTION public._unread_thread_count_for(uuid) FROM public, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.count_unread_threads()
+  RETURNS integer
+  LANGUAGE sql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+  SELECT
+    public._unread_thread_count_for(auth.uid());
+$$;
+
+-- Fire-and-forget push dispatch on every new chat message. Any failure is
+-- caught so the message insert always commits.
+CREATE OR REPLACE FUNCTION public.tg_notify_message_push()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+DECLARE
+  v_thread public.threads;
+  v_recipient uuid;
+  v_url text;
+  v_secret text;
+  v_subs jsonb;
+  v_handle text;
+  v_payload jsonb;
+BEGIN
+  BEGIN
+    SELECT
+      *
+    INTO
+      v_thread
+    FROM
+      public.threads
+    WHERE
+      id = NEW.thread_id;
+    IF NOT FOUND THEN
+      RETURN NEW;
+    END IF;
+
+    IF NEW.sender_id = v_thread.participant_a THEN
+      v_recipient := v_thread.participant_b;
+    ELSIF NEW.sender_id = v_thread.participant_b THEN
+      v_recipient := v_thread.participant_a;
+    ELSE
+      RETURN NEW;
+    END IF;
+
+    SELECT
+      jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'keys', jsonb_build_object('p256dh', s.p256dh, 'auth', s.auth))
+      ORDER BY s.created_at, s.endpoint)
+    INTO
+      v_subs
+    FROM
+      public.push_subscriptions s
+    WHERE
+      s.user_id = v_recipient
+      AND s.last_seen > now() - INTERVAL '30 days';
+
+    IF v_subs IS NULL THEN
+      RETURN NEW;
+    END IF;
+
+    SELECT
+      decrypted_secret
+    INTO
+      v_url
+    FROM
+      vault.decrypted_secrets
+    WHERE
+      name = 'push_dispatch_url'
+    LIMIT 1;
+
+    SELECT
+      decrypted_secret
+    INTO
+      v_secret
+    FROM
+      vault.decrypted_secrets
+    WHERE
+      name = 'push_dispatch_secret'
+    LIMIT 1;
+
+    IF COALESCE(v_url, '') = '' OR COALESCE(v_secret, '') = '' THEN
+      RETURN NEW;
+    END IF;
+
+    SELECT
+      COALESCE(NULLIF(btrim(p.handle), ''), 'someone')
+    INTO
+      v_handle
+    FROM
+      public.profiles p
+    WHERE
+      p.id = NEW.sender_id;
+
+    v_handle := COALESCE(v_handle, 'someone');
+
+    v_payload := jsonb_build_object('thread_id', NEW.thread_id, 'sender_handle',
+      LEFT (v_handle, 80), 'body',
+      LEFT (btrim(NEW.body), 140), 'unread_count', public._unread_thread_count_for(v_recipient), 'subscriptions', v_subs);
+
+    PERFORM
+      net.http_post(url := v_url, body := v_payload, headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', v_secret), timeout_milliseconds := 5000);
+  EXCEPTION
+    WHEN OTHERS THEN
+      RAISE WARNING 'push_dispatch_enqueue_failed sqlstate=%', SQLSTATE;
+  END;
+
+  RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS messages_notify_push ON public.messages;
+
+CREATE TRIGGER messages_notify_push
+  AFTER INSERT ON public.messages
+  FOR EACH ROW
+  EXECUTE FUNCTION public.tg_notify_message_push();
+
+REVOKE ALL ON FUNCTION public.tg_notify_message_push() FROM public, anon, authenticated;
+
+-- Age out devices that have not re-saved their subscription in 30 days.
+CREATE OR REPLACE FUNCTION public.prune_push_subscriptions()
+  RETURNS void
+  LANGUAGE sql
+  SECURITY DEFINER
+  SET search_path = public, extensions, pg_temp
+  AS $$
+  DELETE FROM public.push_subscriptions
+  WHERE last_seen < now() - INTERVAL '30 days';
+$$;
+
+REVOKE ALL ON FUNCTION public.prune_push_subscriptions() FROM public, anon, authenticated;
 
 -- author actions -------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.close_post(p_post_id uuid)
@@ -1324,8 +1481,8 @@ BEGIN
 END
 $$;
 
--- safety ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.report_post(p_post_id uuid, p_reason text)
+-- account --------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.delete_my_account()
   RETURNS void
   LANGUAGE plpgsql
   SECURITY DEFINER
@@ -1333,93 +1490,13 @@ CREATE OR REPLACE FUNCTION public.report_post(p_post_id uuid, p_reason text)
   AS $$
 DECLARE
   v_uid uuid := auth.uid();
-  v_recent integer;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'not_authenticated'
       USING ERRCODE = '28000';
   END IF;
-  IF p_reason IS NULL OR char_length(btrim(p_reason)) = 0 THEN
-    RAISE EXCEPTION 'reason_required'
-      USING ERRCODE = '22023';
-  END IF;
-  SELECT
-    count(*)
-  INTO
-    v_recent
-  FROM
-    public.reports
-  WHERE
-    reporter_id = v_uid
-    AND created_at > now() - INTERVAL '24 hours';
-  IF v_recent >= 20 THEN
-    RAISE EXCEPTION 'rate_limited'
-      USING ERRCODE = '42901';
-  END IF;
-
-  INSERT INTO public.reports(reporter_id, post_id, reason)
-    VALUES (v_uid, p_post_id, btrim(p_reason))
-  ON CONFLICT (reporter_id, post_id)
-    DO NOTHING;
-END
-$$;
-
-CREATE OR REPLACE FUNCTION public.block_user(p_blocked_id uuid)
-  RETURNS void
-  LANGUAGE plpgsql
-  SECURITY DEFINER
-  SET search_path = public, extensions, pg_temp
-  AS $$
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'not_authenticated'
-      USING ERRCODE = '28000';
-  END IF;
-  IF p_blocked_id = auth.uid() THEN
-    RAISE EXCEPTION 'cannot_block_self'
-      USING ERRCODE = '22023';
-  END IF;
-  INSERT INTO public.blocks(blocker_id, blocked_id)
-    VALUES(auth.uid(), p_blocked_id)
-  ON CONFLICT(blocker_id, blocked_id)
-    DO NOTHING;
-END
-$$;
-
--- block by post (avoids exposing author IDs to the client) --------------------
-CREATE OR REPLACE FUNCTION public.block_author(p_post_id uuid)
-  RETURNS void
-  LANGUAGE plpgsql
-  SECURITY DEFINER
-  SET search_path = public, extensions, pg_temp
-  AS $$
-DECLARE
-  v_author uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'not_authenticated'
-      USING ERRCODE = '28000';
-  END IF;
-  SELECT
-    author_id
-  INTO
-    v_author
-  FROM
-    public.posts
-  WHERE
-    id = p_post_id;
-  IF v_author IS NULL THEN
-    RAISE EXCEPTION 'post_not_found'
-      USING ERRCODE = 'P0002';
-  END IF;
-  IF v_author = auth.uid() THEN
-    RAISE EXCEPTION 'cannot_block_self'
-      USING ERRCODE = '22023';
-  END IF;
-  INSERT INTO public.blocks(blocker_id, blocked_id)
-    VALUES (auth.uid(), v_author)
-  ON CONFLICT (blocker_id, blocked_id)
-    DO NOTHING;
+  DELETE FROM auth.users
+  WHERE id = v_uid;
 END
 $$;
 
@@ -1455,6 +1532,7 @@ CREATE OR REPLACE FUNCTION public.get_my_profile()
     handle text,
     area_label text,
     languages text[],
+    locale text,
     verified boolean,
     has_location boolean)
   LANGUAGE sql
@@ -1468,6 +1546,7 @@ CREATE OR REPLACE FUNCTION public.get_my_profile()
     p.handle,
     p.area_label,
     p.languages,
+    p.locale,
     p.verified,
 (p.location IS NOT NULL)
   FROM
@@ -1476,12 +1555,32 @@ CREATE OR REPLACE FUNCTION public.get_my_profile()
     p.id = auth.uid();
 $$;
 
+-- privileges ----------------------------------------------------------------
+GRANT USAGE ON SCHEMA public TO authenticated;
+
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM anon;
+
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM authenticated;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
+
+GRANT INSERT ON public.messages TO authenticated;
+
+REVOKE ALL ON TABLE public.push_subscriptions FROM public, anon, authenticated;
+
 -- function privileges: authenticated only ------------------------------------
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM public;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM anon;
 
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated;
+
+-- internal functions stay server-only ----------------------------------------
+REVOKE ALL ON FUNCTION public._unread_thread_count_for(uuid) FROM public, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.tg_notify_message_push() FROM public, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.prune_push_subscriptions() FROM public, anon, authenticated;
 
 -- realtime publication + TTL expiry scheduling --------------------------------
 DO $$
@@ -1522,6 +1621,16 @@ DO $$
 BEGIN
   PERFORM
     cron.schedule('plateia_expire_posts', '* * * * *', 'select public.expire_posts();');
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE NOTICE 'cron scheduling skipped: %', SQLERRM;
+END
+$$;
+
+DO $$
+BEGIN
+  PERFORM
+    cron.schedule('plateia_prune_push_subscriptions', '17 3 * * *', 'select public.prune_push_subscriptions();');
 EXCEPTION
   WHEN OTHERS THEN
     RAISE NOTICE 'cron scheduling skipped: %', SQLERRM;
