@@ -126,6 +126,8 @@ export const api = {
     return (data ?? []) as MyPost[];
   },
   closePost: (postId: string) => rpc<void>('close_post', { p_post_id: postId }),
+  setPostNsfw: (postId: string, nsfw: boolean) =>
+    rpc<void>('set_post_nsfw', { p_post_id: postId, p_nsfw: nsfw }),
 
   // deck / swipes ------------------------------------------------------------
   getDeck: async (params: DeckParams): Promise<Page<PostCard>> => {

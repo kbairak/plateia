@@ -106,6 +106,20 @@ export default function MyPosts() {
     }
   }
 
+  async function toggleNsfw(post: MyPost) {
+    setBusyId(post.id);
+    setError(null);
+    const next = !post.nsfw;
+    try {
+      await api.setPostNsfw(post.id, next);
+      setPosts((prev) => prev.map((p) => (p.id === post.id ? { ...p, nsfw: next } : p)));
+    } catch {
+      setError(t('myPosts.errorNsfw'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function openGroupChat(postId: string) {
     setBusyId(postId);
     setError(null);
@@ -201,6 +215,14 @@ export default function MyPosts() {
                       onClick={() => navigate(chatsPostPath(post.id))}
                     >
                       {t('myPosts.openChats')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === post.id}
+                      onClick={() => void toggleNsfw(post)}
+                    >
+                      {post.nsfw ? t('myPosts.unmarkNsfw') : t('myPosts.markNsfw')}
                     </Button>
                     {!expired && post.status === 'open' && (
                       <Button size="sm" variant="ghost" disabled={busyId === post.id} onClick={() => void close(post.id)}>
