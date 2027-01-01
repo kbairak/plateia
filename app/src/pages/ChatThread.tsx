@@ -25,6 +25,8 @@ export default function ChatThread() {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [addingToGroup, setAddingToGroup] = useState(false);
+  const [addedToGroup, setAddedToGroup] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -107,6 +109,21 @@ export default function ChatThread() {
     }
   }
 
+  async function addToGroup() {
+    if (!threadId) return;
+    setAddingToGroup(true);
+    setError(null);
+    try {
+      await api.addPeerToPostGroup(threadId);
+      setDetail((prev) => (prev ? { ...prev, can_add_to_group: false } : prev));
+      setAddedToGroup(true);
+    } catch {
+      setError(t('chatThread.addToGroupError'));
+    } finally {
+      setAddingToGroup(false);
+    }
+  }
+
   if (loading) return <Splash label={t('chatThread.loading')} />;
   if (!detail) return <div className="p-4"><Banner kind="error">{error ?? t('chatThread.notFound')}</Banner></div>;
 
@@ -156,7 +173,23 @@ export default function ChatThread() {
               </div>
             )}
             <div className="truncate text-[12px] text-slate-500">{detail.post_excerpt}</div>
+            {addedToGroup && (
+              <div className="mt-0.5 text-[11px] font-semibold text-teal-700">
+                {t('chatThread.addedToGroup')}
+              </div>
+            )}
           </div>
+          {detail.kind === 'direct' && detail.can_add_to_group && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              disabled={addingToGroup}
+              onClick={() => void addToGroup()}
+            >
+              {addingToGroup ? t('chatThread.addingToGroup') : t('chatThread.addToGroup')}
+            </Button>
+          )}
           {detail.kind === 'group' && detail.is_owner && detail.post_id && (
             <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setManageOpen(true)}>
               {t('chatThread.manageGroup')}

@@ -268,5 +268,9 @@
   "chats.filteredUser": "Showing chats with @{handle}",
   "chats.filteredUserFallback": "Showing chats with one person",
   "chats.clearFilter": "Clear filter",
-  "chats.emptyFiltered": "No chats match this filter."
+  "chats.emptyFiltered": "No chats match this filter.",
+  "chatThread.addToGroup": "Add to group chat",
+  "chatThread.addingToGroup": "Adding…",
+  "chatThread.addedToGroup": "Added to group chat.",
+  "chatThread.addToGroupError": "Could not add them to the group chat. Try again."
 }

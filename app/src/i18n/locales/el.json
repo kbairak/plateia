@@ -268,5 +268,9 @@
   "chats.filteredUser": "Εμφάνιση συνομιλιών με @{handle}",
   "chats.filteredUserFallback": "Εμφάνιση συνομιλιών με ένα άτομο",
   "chats.clearFilter": "Καθαρισμός φίλτρου",
-  "chats.emptyFiltered": "Δεν υπάρχουν συνομιλίες για αυτό το φίλτρο."
+  "chats.emptyFiltered": "Δεν υπάρχουν συνομιλίες για αυτό το φίλτρο.",
+  "chatThread.addToGroup": "Προσθήκη στην ομαδική συνομιλία",
+  "chatThread.addingToGroup": "Προσθήκη…",
+  "chatThread.addedToGroup": "Προστέθηκε στην ομαδική συνομιλία.",
+  "chatThread.addToGroupError": "Δεν ήταν δυνατή η προσθήκη στην ομαδική συνομιλία. Δοκιμάστε ξανά."
 }

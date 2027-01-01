@@ -68,6 +68,7 @@ export interface ThreadDetail {
   member_count: number;
   members: ThreadMember[];
   is_owner: boolean;
+  can_add_to_group: boolean;
 }
 
 export interface GroupCandidate {
