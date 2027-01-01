@@ -25,6 +25,10 @@ export default function ChatThread() {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeBusy, setCloseBusy] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const [rejoinBusy, setRejoinBusy] = useState(false);
   const [addingToGroup, setAddingToGroup] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
@@ -84,7 +88,16 @@ export default function ChatThread() {
 
   async function send() {
     const body = text.trim();
-    if (!body || !threadId || !user || detail?.composer_blocked) return;
+    if (
+      !body ||
+      !threadId ||
+      !user ||
+      detail?.composer_blocked ||
+      detail?.chat_closed ||
+      detail?.my_status === 'left'
+    ) {
+      return;
+    }
     setSending(true);
     try {
       const row = await api.sendMessage(threadId, user.id, body);
@@ -110,10 +123,53 @@ export default function ChatThread() {
     setLeaveError(null);
     try {
       await api.leaveGroup(threadId);
-      navigate('/chats');
+      setLeaveOpen(false);
+      setText('');
+      await load();
     } catch {
       setLeaveError(t('chatThread.leaveError'));
+    } finally {
       setLeaveBusy(false);
+    }
+  }
+
+  async function rejoinGroup() {
+    if (!threadId) return;
+    setRejoinBusy(true);
+    setError(null);
+    try {
+      await api.rejoinGroup(threadId);
+      await load();
+    } catch {
+      setError(t('chatThread.rejoinBlockedError'));
+    } finally {
+      setRejoinBusy(false);
+    }
+  }
+
+  async function closeChat() {
+    if (!threadId) return;
+    setCloseBusy(true);
+    setCloseError(null);
+    try {
+      await api.closeThread(threadId);
+      setCloseOpen(false);
+      await load();
+    } catch {
+      setCloseError(t('chatThread.closeError'));
+    } finally {
+      setCloseBusy(false);
+    }
+  }
+
+  async function reopenChat() {
+    if (!threadId) return;
+    setError(null);
+    try {
+      await api.reopenThread(threadId);
+      await load();
+    } catch {
+      setError(t('chatThread.reopenError'));
     }
   }
 
@@ -148,6 +204,24 @@ export default function ChatThread() {
 
   if (loading) return <Splash label={t('chatThread.loading')} />;
   if (!detail) return <div className="p-4"><Banner kind="error">{error ?? t('chatThread.notFound')}</Banner></div>;
+
+  const isLeft = detail.my_status === 'left';
+  const composerDisabled = sending || detail.composer_blocked || detail.chat_closed;
+  const composerPlaceholder = detail.composer_blocked
+    ? detail.incoming_blocker_handle && !detail.outgoing_block_active
+      ? t('chatThread.blockedBy', { handle: detail.incoming_blocker_handle })
+      : detail.incoming_blocker_handle
+        ? t('chatThread.placeholder')
+        : t('chatThread.blockedGeneric')
+    : detail.chat_closed
+      ? detail.kind === 'direct'
+        ? detail.you_closed && detail.other_closed
+          ? t('chatThread.bothClosedComposer')
+          : detail.you_closed
+            ? t('chatThread.youClosedComposer')
+            : t('chatThread.closedComposer')
+        : t('chatThread.closedComposer')
+      : t('chatThread.placeholder');
 
   return (
     <div className="flex h-full flex-col">
@@ -232,14 +306,52 @@ export default function ChatThread() {
                   {t('chatThread.blockUser', { handle: detail.other_handle })}
                 </Button>
               )}
+              {detail.you_closed ? (
+                <Button size="sm" variant="ghost" className="shrink-0" onClick={() => void reopenChat()}>
+                  {t('chatThread.reopenChat')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={() => {
+                    setCloseError(null);
+                    setCloseOpen(true);
+                  }}
+                >
+                  {t('chatThread.closeChat')}
+                </Button>
+              )}
             </div>
           )}
-          {detail.kind === 'group' && detail.is_owner && detail.post_id && (
-            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setManageOpen(true)}>
-              {t('chatThread.manageGroup')}
-            </Button>
+          {detail.kind === 'group' && detail.is_owner && detail.my_status === 'active' && (
+            <div className="flex shrink-0 items-center gap-1">
+              {detail.chat_closed ? (
+                <Button size="sm" variant="ghost" className="shrink-0" onClick={() => void reopenChat()}>
+                  {t('chatThread.reopenChat')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={() => {
+                    setCloseError(null);
+                    setCloseOpen(true);
+                  }}
+                >
+                  {t('chatThread.closeChat')}
+                </Button>
+              )}
+              {detail.post_id && (
+                <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setManageOpen(true)}>
+                  {t('chatThread.manageGroup')}
+                </Button>
+              )}
+            </div>
           )}
-          {detail.kind === 'group' && !detail.is_owner && (
+          {detail.kind === 'group' && !detail.is_owner && detail.my_status === 'active' && (
             <Button
               size="sm"
               variant="ghost"
@@ -267,9 +379,14 @@ export default function ChatThread() {
             detail.kind === 'group' && !mine
               ? detail.members.find((member) => member.user_id === message.sender_id)
               : undefined;
-          const senderHandle = detail.kind === 'group' && !mine
-            ? senderMember?.handle ?? t('chats.anonymous')
-            : null;
+          const historicalHandle =
+            detail.kind === 'group' && !mine && !senderMember
+              ? detail.participant_handles[message.sender_id]
+              : undefined;
+          const senderHandle =
+            detail.kind === 'group' && !mine
+              ? senderMember?.handle ?? historicalHandle ?? t('chats.anonymous')
+              : null;
           return (
             <div
               key={message.id}
@@ -285,6 +402,13 @@ export default function ChatThread() {
                       {senderMember.blocked
                         ? t('chats.blockedHandle', { handle: senderHandle })
                         : `@${senderHandle}`}
+                    </Link>
+                  ) : historicalHandle ? (
+                    <Link
+                      to={chatsUserPath(message.sender_id, historicalHandle)}
+                      className="hover:text-teal-700 hover:underline"
+                    >
+                      @{historicalHandle}
                     </Link>
                   ) : (
                     <>@{senderHandle}</>
@@ -306,31 +430,32 @@ export default function ChatThread() {
 
       {error && <div className="px-4 pb-2"><Banner kind="error" onClose={() => setError(null)}>{error}</Banner></div>}
 
-      <div className="flex gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void send();
-          }}
-          disabled={sending || detail.composer_blocked}
-          placeholder={
-            !detail.composer_blocked
-              ? t('chatThread.placeholder')
-              : detail.incoming_blocker_handle && !detail.outgoing_block_active
-                ? t('chatThread.blockedBy', { handle: detail.incoming_blocker_handle })
-                : detail.incoming_blocker_handle
-                  ? t('chatThread.placeholder')
-                  : t('chatThread.blockedGeneric')
-          }
-          className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600 disabled:bg-slate-100"
-        />
-        <Button onClick={() => void send()} disabled={sending || detail.composer_blocked}>
-          {t('chatThread.send')}
-        </Button>
-      </div>
+      {isLeft ? (
+        <div className="flex items-center gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <p className="flex-1 text-sm text-slate-500">{t('chatThread.leftThisGroup')}</p>
+          <Button size="sm" disabled={rejoinBusy} onClick={() => void rejoinGroup()}>
+            {rejoinBusy ? t('common.loading') : t('chatThread.rejoin')}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-2 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void send();
+            }}
+            disabled={composerDisabled}
+            placeholder={composerPlaceholder}
+            className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600 disabled:bg-slate-100"
+          />
+          <Button onClick={() => void send()} disabled={composerDisabled}>
+            {t('chatThread.send')}
+          </Button>
+        </div>
+      )}
 
-      {detail.kind === 'group' && detail.post_id && (
+      {detail.kind === 'group' && detail.is_owner && detail.my_status === 'active' && detail.post_id && (
         <GroupSheet
           open={manageOpen}
           postId={detail.post_id}
@@ -382,8 +507,48 @@ export default function ChatThread() {
       </Sheet>
 
       <Sheet
+        open={closeOpen}
+        onClose={() => {
+          if (closeBusy) return;
+          setCloseOpen(false);
+          setCloseError(null);
+        }}
+      >
+        <h3 className="mb-1 text-base font-bold">
+          {t(detail.kind === 'group' ? 'chatThread.closeGroupTitle' : 'chatThread.closeDirectTitle')}
+        </h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          {t(detail.kind === 'group' ? 'chatThread.closeGroupBody' : 'chatThread.closeDirectBody')}
+        </p>
+        {closeError && (
+          <div className="mb-3">
+            <Banner kind="error" onClose={() => setCloseError(null)}>
+              {closeError}
+            </Banner>
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button variant="danger" className="w-full" disabled={closeBusy} onClick={() => void closeChat()}>
+            {t('chatThread.closeChat')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            disabled={closeBusy}
+            onClick={() => {
+              setCloseOpen(false);
+              setCloseError(null);
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </Sheet>
+
+      <Sheet
         open={leaveOpen}
         onClose={() => {
+          if (leaveBusy) return;
           setLeaveOpen(false);
           setLeaveError(null);
         }}
@@ -404,6 +569,7 @@ export default function ChatThread() {
           <Button
             variant="ghost"
             className="w-full"
+            disabled={leaveBusy}
             onClick={() => {
               setLeaveOpen(false);
               setLeaveError(null);

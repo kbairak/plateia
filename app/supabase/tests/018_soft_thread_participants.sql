@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(12);
+  plan(19);
 INSERT INTO auth.users(id, instance_id, aud, role, email, created_at, updated_at)
 VALUES
   ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'soft-b@example.com', now(), now()),
@@ -97,7 +97,7 @@ SELECT
           AND left_at IS NULL),
         3,
         'initial group has three active participants');
--- B leaves: row is soft-deleted, access and sends are inactive.
+-- B leaves: row is voluntary-left, readable frozen, inactive for sends.
 SELECT
   set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333"}', TRUE);
 SELECT
@@ -109,7 +109,8 @@ SELECT
   ok((
       SELECT
         count(*) = 1
-        AND bool_and(left_at IS NOT NULL)
+        AND bool_and(left_at IS NOT NULL
+          AND left_reason = 'left')
       FROM
         public.thread_participants
       WHERE
@@ -119,18 +120,30 @@ SELECT
           FROM
             grp)
           AND user_id = '33333333-3333-3333-3333-333333333333'),
-        'leaving sets left_at and keeps participant row');
+        'leaving sets left_at and left_reason left');
 SELECT
   is(public._is_thread_member((
       SELECT
         id
       FROM grp)),
     FALSE,
-    'soft-deleted participant is not an active member');
+    'voluntary-left participant is not an active member');
 SELECT
-  is((
+  ok((
       SELECT
-        count(*)::int
+        kind = 'group'
+        AND my_status = 'left'
+      FROM
+        public.get_thread((
+          SELECT
+            id
+          FROM grp))),
+      'left participant reads frozen thread detail');
+SELECT
+  ok((
+      SELECT
+        my_status = 'left'
+        AND NOT unread
       FROM
         public.get_my_threads(30, NULL, NULL, NULL, NULL)
       WHERE
@@ -139,21 +152,20 @@ SELECT
             id
           FROM
             grp)),
-        0,
-        'left group disappears from leaver chat list');
+        'left group stays in chat list frozen and unread false');
 SET LOCAL ROLE authenticated;
 SELECT
   throws_ok(format('insert into public.messages(thread_id, sender_id, body) values (%L, %L, %L)',(
         SELECT
           id
-        FROM grp), '33333333-3333-3333-3333-333333333333', 'after leaving'), '42501', 'new row violates row-level security policy for table "messages"', 'soft-deleted participant cannot insert messages');
+        FROM grp), '33333333-3333-3333-3333-333333333333', 'after leaving'), '42501', 'new row violates row-level security policy for table "messages"', 'left participant cannot insert messages');
 RESET ROLE;
 SELECT
-  throws_ok(format('select public.leave_group(%L)',(
+  lives_ok(format('select public.leave_group(%L)',(
         SELECT
           id
-        FROM grp)), '42501', 'forbidden', 'leaving twice is forbidden');
--- Remaining owner sees only active members and can still use the group.
+        FROM grp)), 'leaving twice is an idempotent no-op');
+-- Remaining owner sees active members only and cannot add B back.
 SELECT
   set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', TRUE);
 SELECT
@@ -166,29 +178,37 @@ SELECT
           SELECT
             id
           FROM grp))),
-      'member count and member list exclude soft-deleted participant');
+      'member count and member list exclude left participant');
 SELECT
   is((
       SELECT
-        in_group
+        count(*)::int
       FROM
         public.get_post_group_candidates((
           SELECT
             id
           FROM target))
       WHERE
-        user_id = '33333333-3333-3333-3333-333333333333'), FALSE, 'soft-deleted participant is no longer marked in group');
--- Re-adding revives the same row instead of inserting a duplicate.
+        user_id = '33333333-3333-3333-3333-333333333333'), 0, 'candidate list omits voluntary-left participant');
 SELECT
-  lives_ok(format('select public.sync_post_group_members(%L, ARRAY[%L, %L]::uuid[])',(
+  throws_ok(format('select public.sync_post_group_members(%L, ARRAY[%L, %L]::uuid[])',(
         SELECT
           id
-        FROM target), '33333333-3333-3333-3333-333333333333', '44444444-4444-4444-4444-444444444444'), 'sync re-adds left member');
+        FROM target), '33333333-3333-3333-3333-333333333333', '44444444-4444-4444-4444-444444444444'), '22023', 'member_left', 'owner cannot re-add voluntary leaver');
+-- Self rejoin restores active membership.
+SELECT
+  set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333"}', TRUE);
+SELECT
+  lives_ok(format('select public.rejoin_group(%L)',(
+        SELECT
+          id
+        FROM grp)), 'voluntary leaver can self-rejoin');
 SELECT
   ok((
       SELECT
         count(*) = 1
-        AND bool_and(left_at IS NULL)
+        AND bool_and(left_at IS NULL
+          AND left_reason IS NULL)
       FROM
         public.thread_participants
       WHERE
@@ -197,32 +217,73 @@ SELECT
             id
           FROM
             grp)
-          AND user_id = '33333333-3333-3333-3333-333333333333')
-        AND (
-          SELECT
-            count(*)::int
-          FROM
-            public.thread_participants
-          WHERE
-            thread_id =(
-              SELECT
-                id
-              FROM
-                grp)) = 3,
-            'reviving left row clears left_at without duplicating participant');
+          AND user_id = '33333333-3333-3333-3333-333333333333'),
+        'rejoin clears left state on same row');
 SELECT
-  set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333333"}', TRUE);
-SELECT
-  is((
+  ok((
       SELECT
-        kind
+        kind = 'group'
+        AND my_status = 'active'
       FROM
         public.get_thread((
           SELECT
             id
           FROM grp))),
-      'group',
-      'revived member regains group access');
+      'rejoined member is active again');
+-- Owner removal is a distinct state, re-addable.
+SELECT
+  set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', TRUE);
+SELECT
+  lives_ok(format('select public.sync_post_group_members(%L, ARRAY[%L]::uuid[])',(
+        SELECT
+          id
+        FROM target), '33333333-3333-3333-3333-333333333333'), 'owner removes member');
+SELECT
+  ok((
+      SELECT
+        count(*) = 1
+        AND bool_and(left_at IS NOT NULL
+          AND left_reason = 'removed')
+      FROM
+        public.thread_participants
+      WHERE
+        thread_id =(
+          SELECT
+            id
+          FROM
+            grp)
+          AND user_id = '44444444-4444-4444-4444-444444444444'),
+        'owner removal sets left_reason removed');
+SELECT
+  set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444"}', TRUE);
+SELECT
+  throws_ok(format('select public.rejoin_group(%L)',(
+        SELECT
+          id
+        FROM grp)), '42501', 'forbidden', 'removed member cannot self-rejoin');
+SELECT
+  set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', TRUE);
+SELECT
+  lives_ok(format('select public.sync_post_group_members(%L, ARRAY[%L, %L]::uuid[])',(
+        SELECT
+          id
+        FROM target), '33333333-3333-3333-3333-333333333333', '44444444-4444-4444-4444-444444444444'), 'owner can re-add removed member');
+SELECT
+  ok((
+      SELECT
+        count(*) = 1
+        AND bool_and(left_at IS NULL
+          AND left_reason IS NULL)
+      FROM
+        public.thread_participants
+      WHERE
+        thread_id =(
+          SELECT
+            id
+          FROM
+            grp)
+          AND user_id = '44444444-4444-4444-4444-444444444444'),
+        're-added removed member revives active row');
 SELECT
   *
 FROM

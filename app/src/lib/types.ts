@@ -59,6 +59,8 @@ export interface ThreadSummary {
   my_role: ThreadRole;
   post_unavailable: boolean;
   other_blocked: boolean;
+  my_status: 'active' | 'left';
+  chat_closed: boolean;
 }
 
 export interface ThreadDetail {
@@ -76,6 +78,11 @@ export interface ThreadDetail {
   composer_blocked: boolean;
   outgoing_block_active: boolean;
   incoming_blocker_handle: string | null;
+  my_status: 'active' | 'left';
+  chat_closed: boolean;
+  you_closed: boolean;
+  other_closed: boolean;
+  participant_handles: Record<string, string>;
 }
 
 export interface GroupCandidate {

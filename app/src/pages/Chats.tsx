@@ -317,6 +317,16 @@ export default function Chats() {
                           {thread.my_role === 'author' ? t('chats.yourPost') : t('chats.youReplied')}
                         </span>
                       )}
+                      {thread.my_status === 'left' && (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                          {t('chats.leftBadge')}
+                        </span>
+                      )}
+                      {thread.my_status === 'active' && thread.chat_closed && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                          {t('chats.closedBadge')}
+                        </span>
+                      )}
                     </span>
                     {thread.last_at && <span className="shrink-0 text-[12px] text-slate-400">{relativeTime(thread.last_at, Date.now(), i18n.language)}</span>}
                   </div>

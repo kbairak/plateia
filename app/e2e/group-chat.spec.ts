@@ -94,10 +94,29 @@ test('post author adds a subset of chatters to the post group chat', async ({ br
   await expect(cara.getByText(plan)).toHaveCount(0);
   await expect(cara.getByRole('button', { name: /Group chat/ })).toHaveCount(0);
 
-  // Bob leaves; the group disappears from his chat list.
+  // Bob leaves; the frozen thread stays in his list marked Left.
   await bob.getByRole('button', { name: 'Leave group' }).click();
   const leaveSheet = bob.getByRole('dialog');
   await leaveSheet.getByRole('button', { name: 'Leave group' }).click();
-  await expect(bob).toHaveURL(/\/chats$/);
-  await expect(bob.getByRole('button', { name: /Group chat/ })).toHaveCount(0);
+  await expect(bob).toHaveURL(/chats\//);
+  await expect(bob.getByText('You left this group. History is read-only until you rejoin.')).toBeVisible();
+  await expect(bob.getByRole('button', { name: 'Rejoin' })).toBeVisible();
+
+  // Messages sent after leave stay hidden until Bob rejoins.
+  const afterLeave = 'Plan update after Bob left.';
+  await author.getByPlaceholder('Write a message…').fill(afterLeave);
+  await author.getByRole('button', { name: 'Send' }).click();
+  await expect(author.getByText(afterLeave)).toBeVisible();
+  await bob.reload();
+  await expect(bob.getByText(plan)).toBeVisible();
+  await expect(bob.getByText(afterLeave)).toHaveCount(0);
+
+  await bob.getByRole('link', { name: 'Chats' }).click();
+  const leftGroupRow = bob.getByRole('button', { name: /Group chat/ });
+  await expect(leftGroupRow).toBeVisible();
+  await expect(leftGroupRow).toContainText('Left');
+  await leftGroupRow.click();
+  await bob.getByRole('button', { name: 'Rejoin' }).click();
+  await expect(bob.getByText(afterLeave)).toBeVisible({ timeout: 15_000 });
+  await expect(bob.getByPlaceholder('Write a message…')).toBeEnabled();
 });

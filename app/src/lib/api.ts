@@ -210,6 +210,18 @@ export const api = {
     await rpc<void>('leave_group', { p_thread_id: threadId });
     notifyChatsChanged();
   },
+  rejoinGroup: async (threadId: string) => {
+    await rpc<void>('rejoin_group', { p_thread_id: threadId });
+    notifyChatsChanged();
+  },
+  closeThread: async (threadId: string) => {
+    await rpc<void>('close_thread', { p_thread_id: threadId });
+    notifyChatsChanged();
+  },
+  reopenThread: async (threadId: string) => {
+    await rpc<void>('reopen_thread', { p_thread_id: threadId });
+    notifyChatsChanged();
+  },
   getMessages: async (threadId: string) => {
     const { data, error } = await supabase
       .from('messages')

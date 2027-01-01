@@ -409,10 +409,16 @@ SELECT
           AND user_id = '33333333-3333-3333-3333-333333333333'),
         'member can leave a group softly');
 SELECT
-  throws_ok(format('select public.get_thread(%L)',(
-        SELECT
-          id
-        FROM grp)), '42501', 'forbidden', 'member who left loses group access');
+  ok((
+      SELECT
+        kind = 'group'
+        AND my_status = 'left'
+      FROM
+        public.get_thread((
+          SELECT
+            id
+          FROM grp))),
+      'member who left keeps frozen group read access');
 SELECT
   set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', TRUE);
 SELECT
