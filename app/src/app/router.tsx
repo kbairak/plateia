@@ -13,6 +13,7 @@ import ChatThread from '../pages/ChatThread';
 import Post from '../pages/Post';
 import MyPosts from '../pages/MyPosts';
 import Settings from '../pages/Settings';
+import Blocked from '../pages/Blocked';
 import Offline from '../pages/Offline';
 import NotFound from '../pages/NotFound';
 
@@ -45,6 +46,7 @@ export const router = createBrowserRouter([
           { path: '/post', element: <Post /> },
           { path: '/posts/mine', element: <MyPosts /> },
           { path: '/settings', element: <Settings /> },
+          { path: '/settings/blocked', element: <Blocked /> },
         ],
       },
     ],

@@ -42,6 +42,7 @@ export interface ThreadMember {
   user_id: string;
   handle: string;
   role: 'owner' | 'member';
+  blocked: boolean;
 }
 
 export interface ThreadSummary {
@@ -56,6 +57,8 @@ export interface ThreadSummary {
   member_count: number;
   unread: boolean;
   my_role: ThreadRole;
+  post_unavailable: boolean;
+  other_blocked: boolean;
 }
 
 export interface ThreadDetail {
@@ -69,6 +72,10 @@ export interface ThreadDetail {
   members: ThreadMember[];
   is_owner: boolean;
   can_add_to_group: boolean;
+  post_unavailable: boolean;
+  composer_blocked: boolean;
+  outgoing_block_active: boolean;
+  incoming_blocker_handle: string | null;
 }
 
 export interface GroupCandidate {
@@ -76,6 +83,7 @@ export interface GroupCandidate {
   user_id: string;
   handle: string;
   in_group: boolean;
+  blocked_by_me: boolean;
 }
 
 export interface Message {
@@ -97,4 +105,10 @@ export interface MyPost {
   expires_at: string;
   created_at: string;
   interested_count: number;
+}
+
+export interface ActiveBlock {
+  target_id: string;
+  handle: string;
+  started_at: string;
 }

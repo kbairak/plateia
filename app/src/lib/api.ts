@@ -1,5 +1,6 @@
 import { supabase } from './supabase/client';
 import type {
+  ActiveBlock,
   GroupCandidate,
   MyPost,
   PostCard,
@@ -244,6 +245,19 @@ export const api = {
     }),
   deletePushSubscription: (endpoint: string) =>
     rpc<void>('delete_push_subscription', { p_endpoint: endpoint }),
+
+  // blocks -------------------------------------------------------------------
+  blockUser: async (targetId: string) => {
+    await rpc<void>('block_user', { p_target_id: targetId });
+    notifyInterestedChanged();
+    notifyChatsChanged();
+  },
+  unblockUser: async (targetId: string) => {
+    await rpc<void>('unblock_user', { p_target_id: targetId });
+    notifyInterestedChanged();
+    notifyChatsChanged();
+  },
+  getMyBlocks: () => rpc<ActiveBlock[]>('get_my_blocks'),
 
   // account ------------------------------------------------------------------
   deleteMyAccount: () => rpc<void>('delete_my_account'),

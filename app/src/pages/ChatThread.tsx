@@ -26,6 +26,9 @@ export default function ChatThread() {
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [addingToGroup, setAddingToGroup] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [blockError, setBlockError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -81,7 +84,7 @@ export default function ChatThread() {
 
   async function send() {
     const body = text.trim();
-    if (!body || !threadId || !user) return;
+    if (!body || !threadId || !user || detail?.composer_blocked) return;
     setSending(true);
     try {
       const row = await api.sendMessage(threadId, user.id, body);
@@ -90,6 +93,12 @@ export default function ChatThread() {
       setError(null);
     } catch {
       setError(t('chatThread.errorSend'));
+      try {
+        setDetail(await api.getThread(threadId));
+        setMessages(await api.getMessages(threadId));
+      } catch {
+        // Keep the current view; next navigation will retry.
+      }
     } finally {
       setSending(false);
     }
@@ -105,6 +114,21 @@ export default function ChatThread() {
     } catch {
       setLeaveError(t('chatThread.leaveError'));
       setLeaveBusy(false);
+    }
+  }
+
+  async function blockDirect() {
+    if (!threadId || !detail?.other_user_id) return;
+    setBlockBusy(true);
+    setBlockError(null);
+    try {
+      await api.blockUser(detail.other_user_id);
+      setBlockOpen(false);
+      await load();
+    } catch {
+      setBlockError(t('chatThread.blockError'));
+    } finally {
+      setBlockBusy(false);
     }
   }
 
@@ -143,10 +167,16 @@ export default function ChatThread() {
                   to={chatsUserPath(detail.other_user_id, detail.other_handle)}
                   className="text-teal-700 hover:underline"
                 >
-                  @{detail.other_handle}
+                  {detail.outgoing_block_active
+                    ? t('chats.blockedHandle', { handle: detail.other_handle })
+                    : `@${detail.other_handle}`}
                 </Link>
               ) : detail.other_handle ? (
-                <>@{detail.other_handle}</>
+                <>
+                  {detail.outgoing_block_active
+                    ? t('chats.blockedHandle', { handle: detail.other_handle })
+                    : `@${detail.other_handle}`}
+                </>
               ) : (
                 <span className="font-normal text-slate-400">{t('chatThread.anonymous')}</span>
               )}
@@ -161,7 +191,9 @@ export default function ChatThread() {
                         to={chatsUserPath(member.user_id, member.handle)}
                         className="hover:text-teal-700 hover:underline"
                       >
-                        @{member.handle}
+                        {member.blocked
+                          ? t('chats.blockedHandle', { handle: member.handle })
+                          : `@${member.handle}`}
                       </Link>
                     ) : (
                       <span>@{member.handle}</span>
@@ -170,18 +202,37 @@ export default function ChatThread() {
                 ))}
               </div>
             )}
-            <div className="truncate text-[12px] text-slate-500">{detail.post_excerpt}</div>
+            <div className="truncate text-[12px] text-slate-500">
+              {detail.post_unavailable ? t('chatThread.postUnavailable') : detail.post_excerpt}
+            </div>
           </div>
-          {detail.kind === 'direct' && detail.can_add_to_group && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="shrink-0"
-              disabled={addingToGroup}
-              onClick={() => void addToGroup()}
-            >
-              {addingToGroup ? t('chatThread.addingToGroup') : t('chatThread.addToGroup')}
-            </Button>
+          {detail.kind === 'direct' && (
+            <div className="flex shrink-0 items-center gap-1">
+              {detail.can_add_to_group && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  disabled={addingToGroup}
+                  onClick={() => void addToGroup()}
+                >
+                  {addingToGroup ? t('chatThread.addingToGroup') : t('chatThread.addToGroup')}
+                </Button>
+              )}
+              {detail.other_user_id && detail.other_handle && !detail.outgoing_block_active && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={() => {
+                    setBlockError(null);
+                    setBlockOpen(true);
+                  }}
+                >
+                  {t('chatThread.blockUser', { handle: detail.other_handle })}
+                </Button>
+              )}
+            </div>
           )}
           {detail.kind === 'group' && detail.is_owner && detail.post_id && (
             <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setManageOpen(true)}>
@@ -231,7 +282,9 @@ export default function ChatThread() {
                       to={chatsUserPath(senderMember.user_id, senderMember.handle)}
                       className="hover:text-teal-700 hover:underline"
                     >
-                      @{senderHandle}
+                      {senderMember.blocked
+                        ? t('chats.blockedHandle', { handle: senderHandle })
+                        : `@${senderHandle}`}
                     </Link>
                   ) : (
                     <>@{senderHandle}</>
@@ -260,11 +313,19 @@ export default function ChatThread() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') void send();
           }}
-          disabled={sending}
-          placeholder={t('chatThread.placeholder')}
+          disabled={sending || detail.composer_blocked}
+          placeholder={
+            !detail.composer_blocked
+              ? t('chatThread.placeholder')
+              : detail.incoming_blocker_handle && !detail.outgoing_block_active
+                ? t('chatThread.blockedBy', { handle: detail.incoming_blocker_handle })
+                : detail.incoming_blocker_handle
+                  ? t('chatThread.placeholder')
+                  : t('chatThread.blockedGeneric')
+          }
           className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600 disabled:bg-slate-100"
         />
-        <Button onClick={() => void send()} disabled={sending}>
+        <Button onClick={() => void send()} disabled={sending || detail.composer_blocked}>
           {t('chatThread.send')}
         </Button>
       </div>
@@ -280,6 +341,45 @@ export default function ChatThread() {
           }}
         />
       )}
+
+      <Sheet
+        open={blockOpen}
+        onClose={() => {
+          if (blockBusy) return;
+          setBlockOpen(false);
+          setBlockError(null);
+        }}
+      >
+        <h3 className="mb-1 text-base font-bold">
+          {detail.other_handle ? t('chatThread.blockTitle', { handle: detail.other_handle }) : ''}
+        </h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          {detail.other_handle ? t('chatThread.blockBody', { handle: detail.other_handle }) : ''}
+        </p>
+        {blockError && (
+          <div className="mb-3">
+            <Banner kind="error" onClose={() => setBlockError(null)}>
+              {blockError}
+            </Banner>
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button variant="danger" className="w-full" disabled={blockBusy} onClick={() => void blockDirect()}>
+            {detail.other_handle ? t('chatThread.blockUser', { handle: detail.other_handle }) : ''}
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            disabled={blockBusy}
+            onClick={() => {
+              setBlockOpen(false);
+              setBlockError(null);
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </Sheet>
 
       <Sheet
         open={leaveOpen}

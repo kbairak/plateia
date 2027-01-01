@@ -340,6 +340,9 @@ export default function Settings() {
         <Button variant="ghost" onClick={() => navigate('/posts/mine')}>
           {t('settings.myPosts')}
         </Button>
+        <Button variant="ghost" onClick={() => navigate('/settings/blocked')}>
+          {t('settings.blocked')}
+        </Button>
         <Button variant="ghost" onClick={() => void signOut()}>
           {t('settings.signOut')}
         </Button>

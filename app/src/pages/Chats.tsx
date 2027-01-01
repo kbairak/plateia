@@ -6,7 +6,7 @@ import { useAuth } from '../app/AuthProvider';
 import type { ThreadSummary } from '../lib/types';
 import { chatsUserPath } from '../lib/domain/chats';
 import { relativeTime } from '../lib/domain/posts';
-import { Banner, Button, EmptyState, LoadMore, Segmented, Splash } from '../components/ui';
+import { Banner, Button, EmptyState, LoadMore, Segmented, Sheet, Splash } from '../components/ui';
 
 type ChatFilter = 'all' | 'author' | 'responder';
 
@@ -48,6 +48,23 @@ export default function Chats() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filterBlocked, setFilterBlocked] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'block' | 'unblock' | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const loadFilterBlock = useCallback(async () => {
+    if (!userFilter) {
+      setFilterBlocked(false);
+      return;
+    }
+    try {
+      const blocks = await api.getMyBlocks();
+      setFilterBlocked(blocks.some((block) => block.target_id === userFilter));
+    } catch {
+      // Leave CTA state unchanged; chat list still loads.
+    }
+  }, [userFilter]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,9 +132,30 @@ export default function Chats() {
     setSearchParams({}, { replace: true });
   }
 
+  async function confirmUserBlock() {
+    if (!userFilter || !confirmAction) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      if (confirmAction === 'block') await api.blockUser(userFilter);
+      else await api.unblockUser(userFilter);
+      setConfirmAction(null);
+      await loadFilterBlock();
+      await load();
+    } catch {
+      setConfirmError(t(confirmAction === 'block' ? 'chats.blockError' : 'chats.unblockError'));
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void loadFilterBlock();
+  }, [loadFilterBlock]);
 
   // Live list. Realtime is owned by AppLayout (it also drives the nav badge): it
   // forwards the changed `messages` row with the event, so a row we already hold
@@ -177,9 +215,23 @@ export default function Chats() {
                 : t('chats.filteredUserFallback')
               : t('chats.filteredPost')}
           </span>
-          <Button size="sm" variant="ghost" className="shrink-0" onClick={clearChatFilter}>
-            {t('chats.clearFilter')}
-          </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            {userFilter && userFilter !== user?.id && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setConfirmError(null);
+                  setConfirmAction(filterBlocked ? 'unblock' : 'block');
+                }}
+              >
+                {filterBlocked ? t('chats.unblock') : t('chats.block')}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={clearChatFilter}>
+              {t('chats.clearFilter')}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -241,10 +293,16 @@ export default function Chats() {
                           onClick={(e) => e.stopPropagation()}
                           className="font-bold text-teal-700 hover:underline"
                         >
-                          @{thread.other_handle}
+                          {thread.other_blocked
+                            ? t('chats.blockedHandle', { handle: thread.other_handle })
+                            : `@${thread.other_handle}`}
                         </Link>
                       ) : thread.other_handle ? (
-                        <span className="font-bold">@{thread.other_handle}</span>
+                        <span className="font-bold">
+                          {thread.other_blocked
+                            ? t('chats.blockedHandle', { handle: thread.other_handle })
+                            : `@${thread.other_handle}`}
+                        </span>
                       ) : (
                         <span className="font-bold text-slate-400">{t('chats.anonymous')}</span>
                       )}
@@ -265,11 +323,15 @@ export default function Chats() {
                   <p className={`truncate text-[13px] ${thread.unread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>
                     {thread.last_body ?? t('chats.sayHello')}
                   </p>
-                  {thread.post_excerpt && (
-                    <p className="mt-0.5 truncate text-[12px] text-slate-400" title={thread.post_excerpt}>
-                      <span className="text-slate-400/80">{t('chats.postPrefix')}</span>
-                      {thread.post_excerpt}
-                    </p>
+                  {thread.post_unavailable ? (
+                    <p className="mt-0.5 truncate text-[12px] text-slate-400">{t('chats.postUnavailable')}</p>
+                  ) : (
+                    thread.post_excerpt && (
+                      <p className="mt-0.5 truncate text-[12px] text-slate-400" title={thread.post_excerpt}>
+                        <span className="text-slate-400/80">{t('chats.postPrefix')}</span>
+                        {thread.post_excerpt}
+                      </p>
+                    )
                   )}
                 </div>
               </li>
@@ -278,6 +340,58 @@ export default function Chats() {
           <LoadMore hasMore={nextCursor !== null} loading={loadingMore} onClick={() => void loadMore()} />
         </>
       )}
+
+      <Sheet
+        open={confirmAction !== null}
+        onClose={() => {
+          if (confirmBusy) return;
+          setConfirmAction(null);
+          setConfirmError(null);
+        }}
+      >
+        <h3 className="mb-1 text-base font-bold">
+          {confirmAction
+            ? t(confirmAction === 'block' ? 'chats.blockTitle' : 'chats.unblockTitle', {
+                handle: userHandle ?? '',
+              })
+            : ''}
+        </h3>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          {confirmAction
+            ? t(confirmAction === 'block' ? 'chats.blockBody' : 'chats.unblockBody', {
+                handle: userHandle ?? '',
+              })
+            : ''}
+        </p>
+        {confirmError && (
+          <div className="mb-3">
+            <Banner kind="error" onClose={() => setConfirmError(null)}>
+              {confirmError}
+            </Banner>
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button
+            variant={confirmAction === 'block' ? 'danger' : 'primary'}
+            className="w-full"
+            disabled={confirmBusy}
+            onClick={() => void confirmUserBlock()}
+          >
+            {confirmAction === 'block' ? t('chats.block') : t('chats.unblock')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            disabled={confirmBusy}
+            onClick={() => {
+              setConfirmAction(null);
+              setConfirmError(null);
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </Sheet>
     </div>
   );
 }
