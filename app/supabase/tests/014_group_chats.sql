@@ -323,9 +323,10 @@ SELECT
       id
     FROM target), ARRAY['33333333-3333-3333-3333-333333333333']::uuid[]);
 SELECT
-  is((
+  ok((
       SELECT
-        count(*)::int
+        count(*) FILTER (WHERE left_at IS NOT NULL) = 1
+        AND count(*) FILTER (WHERE left_at IS NULL) = 0
       FROM
         public.thread_participants
       WHERE
@@ -335,8 +336,7 @@ SELECT
           FROM
             grp)
           AND user_id = '44444444-4444-4444-4444-444444444444'),
-        0,
-        'sync removes deselected C');
+        'sync soft-deletes deselected C');
 SELECT
   set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444"}', TRUE);
 SELECT
@@ -368,7 +368,8 @@ SELECT
           SELECT
             id
           FROM
-            grp)),
+            grp)
+          AND left_at IS NULL),
         3,
         'author, B and D are now members');
 SELECT
@@ -393,9 +394,10 @@ SELECT
       id
     FROM grp));
 SELECT
-  is((
+  ok((
       SELECT
-        count(*)::int
+        count(*) = 1
+        AND bool_and(left_at IS NOT NULL)
       FROM
         public.thread_participants
       WHERE
@@ -405,8 +407,7 @@ SELECT
           FROM
             grp)
           AND user_id = '33333333-3333-3333-3333-333333333333'),
-        0,
-        'member can leave a group');
+        'member can leave a group softly');
 SELECT
   throws_ok(format('select public.get_thread(%L)',(
         SELECT

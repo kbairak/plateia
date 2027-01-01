@@ -1,316 +1,318 @@
-# Design: User Blocking
+# Design: Leaving and Closing Chats
 
 ## Problem Statement
 
-Users need a way to stop unwanted contact and hide each other's content without destroying history
-or requiring moderation. Blocking is the first safety primitive being designed from scratch;
-reports, moderation, and a redesigned leave/rejoin flow are separate follow-up designs. Active
-blocks must be enforced consistently across posts, shortlists, chats, realtime updates, unread
-state, push notifications, and group membership changes.
+Group chats currently let non-originators leave by marking their membership inactive, but the
+leaver loses all access to the conversation and cannot return. Originators cannot close or reopen a
+group, and direct chats have no way to pause messaging. At the same time, messaging must keep
+respecting existing safeguards: soft state, retained history, blocks, privacy, and server-side
+enforcement.
+
+This design adds:
+
+- Group: non-originators can leave and self-rejoin; originators can close/reopen the group chat and
+  cannot re-add someone who voluntarily left.
+
+- Direct: each member can close and reopen their side of the chat; any open close flag makes the
+  direct chat read-only, and if both have closed, both must reopen.
 
 ## Goals
 
-- Let a signed-in user block another user from direct chats, originator-controlled group chats, or
-  the handle-filtered Chats screen.
+- A non-originator can leave a group chat while preserving a frozen read-only view of history up to
+  the leave point.
 
-- Store blocks softly and history-preservingly: start and end timestamps, no deletion of swipes,
-  thread participations, messages, or posts.
+- A voluntary group leaver can self-rejoin, restoring active membership and full history, unless
+  blocked by an active block with the originator or no longer eligible.
 
-- Hide posts and shortlisted posts mutually between blocked users.
+- An originator cannot add back a voluntary leaver through member management or one-tap group add.
 
-- Freeze direct messaging between blocked users and enforce the originator-only rule for group
-  chats, both in the UI and at the database layer.
+- A group originator can close and reopen the group as an explicit message gate.
 
-- Render blocked relationships clearly in chats without removing existing conversation history.
+- Each direct-chat member can set and clear their own close flag; any open flag makes the direct
+  chat read-only.
 
-- Let users view and unblock the active blocks they created from Settings, with confirmation.
+- Leaving and closing never delete messages, memberships, or history, and compose cleanly with
+  blocking and post lifecycle.
 
-- Avoid exposing reverse blocks: users only manage blocks they performed.
+- All restrictions are enforced server-side in RPCs/RLS, with no unread, push, or realtime leaks of
+  hidden messages.
 
 ## Out of Scope
 
-- Reporting users or posts, moderation console, report cycles, auto-hide, or account suspension.
+- Leaving direct chats; direct chats only close/reopen.
 
-- Redesigned leave/rejoin chat behavior, ownership transfer, or owner leaving groups.
+- Originator leaving their own post group, ownership transfer, or group deletion/archival.
 
-- Deleting or hiding swipe rows, thread participations, messages, or posts.
+- Rejoining after originator removal without being re-added by the originator.
 
-- Retracting or editing existing messages or post content.
+- Deleting or editing messages, memberships, threads, or chat history.
 
-- Blocking by typing a handle manually; block entry points are contextual only.
+- System messages in history, notifications to other members, or a leave/close audit UI.
 
-- Notifying the blocked target by push, email, or in-app notification beyond the specified chat UI
-  restrictions.
+- Auto-closing chats when a post closes/expires, or tying rejoin to post status.
 
-- Block appeals, rate limits, bulk block/unblock, block import/export, or admin tools.
+- Reports, moderation, block behavior changes, account deletion changes, or export.
 
-- Changing behavior of non-originator group chats.
+- Unread/push behavior for brand-new message types beyond suppressing hidden messages.
 
 ## Proposed Solution
 
-### Block model
+### Group chat membership states
 
-A block is a directed soft record with `performer_id`, `target_id`, `started_at`, and nullable
-`ended_at`. At most one active row (`ended_at IS NULL`) exists per performer/target pair;
-re-blocking after unblocking creates a new row and preserves the ended history. Blocking and
-unblocking are idempotent authenticated operations. Self-blocking is rejected.
+Group participation has three effective states:
 
-Blocks are independent per direction. If A blocks B and B later blocks A, both active rows exist.
-Each user's Blocked screen shows only rows where they are the performer. Unblocking one's own row
-never removes the reverse row; if the reverse row remains active, effects stay in place without
-revealing the reverse block.
+- **Active:** can send (unless chat closed/blocked), read live history, receive
+  unread/push/realtime.
 
-### Effects on posts and discovery
+- **Left (voluntary):** the participant row is retained with a departure timestamp/reason. The
+  leaver sees a frozen read-only view of history up to the leave point and no messages after it.
+  The group remains in their Chats list marked as left, with a Rejoin action in the thread. No
+  unread, push, or realtime updates are delivered for hidden post-leave activity. Historical
+  messages keep their sender identity; they do not become anonymous.
 
-If an active block exists in either direction between viewer and post author:
+- **Removed (originator action):** preserves current behavior. The member loses access and the
+  group disappears from their Chats list. The originator may add them back later unless a block
+  prevents it. Removed members cannot self-rejoin.
 
-- Posts from the other user are excluded from the deck and interested/shortlist results, and from
-  shortlist count badges.
+An originator cannot remove themselves from their own post group.
 
-- Any previously shortlisted post disappears from the viewer's shortlist while the block is active.
+### Leaving and rejoining a group
 
-- New chat/group actions targeting that post are rejected server-side.
+- Only active non-originator members can voluntarily leave. Leave transitions active -> left,
+  retains all history, and requires confirmation.
 
-- Direct interaction RPCs reject the hidden post like any unavailable post so a blocked user cannot
-  bypass visibility filters.
+- Voluntary leave does not alter other active members' access, history, or chat list ordering.
 
-Swipes are never deleted. After unblocking, a previously shortlisted post can reappear in the
-interested list if it was still shortlisted; skipped swipes remain skipped. Interested counts are
-not rewritten by blocking.
+- A voluntary leaver sees history up to their leave point, frozen there. Later membership or
+  message changes are hidden until they rejoin.
 
-### Effects on chats
+- A left member can self-rejoin from the frozen thread. Rejoin restores active membership and full
+  history, including messages sent while they were away.
 
-**Direct threads.** If any active block exists in either direction between the two participants,
-the direct thread becomes read-only for both: neither side can insert new messages. Existing
-history remains visible. The blocker sees the other handle as `@handle (blocked)` and a disabled
-composer. A target with no outgoing block sees the blocker's handle normally, with disabled
-composer placeholder `@A has blocked you`. When both directions are active, both sides see
-`@other (blocked)` with a disabled composer; the own outgoing block label takes precedence. If the
-thread's post belongs to a blocked author relative to the viewer, its excerpt/link is replaced with
-"Post unavailable".
+- Self-rejoin is rejected while any active block exists in either direction between the leaver and
+  the post originator; it succeeds after the block ends. Existing block rules for active members
+  remain unchanged.
 
-**Group threads with blocker as post originator.** If A (post originator) actively blocks B (group
-participant):
+- Self-rejoin is allowed while the group is closed or the underlying post is closed/expired; the
+  rejoined member sees the group's current read-only/closed state.
 
-- B cannot insert new messages into that group.
+- Originators cannot add or revive a voluntary leaver through member management or one-tap
+  add-to-group. Those users are omitted from add candidates and rejected by add/sync operations;
+  only the leaver's own Rejoin action can reactivate them.
 
-- B sees only messages created at or before the active block's `started_at`, with a disabled
-  composer placeholder `@A has blocked you`. Messages after the block start are hidden from B,
-  including messages from other participants, and not leaked through chat-list previews, unread
-  badges, push notifications, or realtime delivery.
+- Originator removal remains distinct from voluntary leave: removed users are inactive with no
+  frozen access, and originators can re-add them (subject to active block checks).
 
-- A and all other participants see B's handle as `@b (blocked)` and retain existing message
-  history. A and other members can continue sending; B's membership remains.
+### Group chat close/open
 
-- The post excerpt/link is hidden from B as "Post unavailable".
+- The post originator controls one shared group close state.
 
-**Other group threads.** If the active block was performed by a non-originator, or by someone other
-than the group's originator, send rights and message visibility in that group are unchanged. The
-only cross-cutting effect is that post excerpts belonging to a blocked author are hidden from the
-viewer. For example, if A blocks B and B originated a group containing A, the group remains
-interactive; only A's view of B's post reference is hidden.
+- **Closed:** no active participant — including the originator — can send new messages. History
+  remains readable and the thread remains in Chats. Existing unread state remains viewable but no
+  new messages/unread/push/realtime are generated.
 
-**Thread retention.** No thread or participant row is deleted by blocking. Existing chats remain in
-the chat list and can be opened. Chat-list `last_body`, `last_at`, unread state, unread counts,
-push triggers, and realtime message delivery must respect the target's frozen visibility window for
-an originator-blocked group, and must never expose hidden messages.
+- Closing and reopening is a simple reversible message gate; it does not change membership,
+  history, participants, or block states.
 
-### Display scenarios
+- Members can still leave, rejoin, and be managed by the originator while the group is closed;
+  rejoined members enter the current closed/read-only state.
 
-Let A be the blocker and B the target unless noted. "Third parties" means participants not in the
-block pair.
+- Only the originator can close or reopen a group. Close requires confirmation; reopen applies
+  immediately.
 
-| Scenario                                                       | A's view                                                               | B's view                                                                                  | Third parties                                 | Enforcement / side effects                                                                |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A actively blocks B; discovery surfaces                        | B's posts absent from deck, shortlist, shortlist count                 | A's posts absent from deck, shortlist, shortlist count                                    | Unaffected                                    | Active-block check on deck/interested/count; swipes and posts retained                    |
-| A blocks B; B had shortlisted A's post (or A had B's)          | Post disappears from A's shortlist; row remains in DB                  | Post disappears from B's shortlist; row remains in DB                                     | N/A                                           | Filtered read; swipe row not deleted; may reappear after unblock                          |
-| A blocks B; new direct chat or group add on affected post      | RPC rejected as post unavailable                                       | RPC rejected as post unavailable                                                          | N/A                                           | Post hidden; server guard on start_chat/group add prevents bypass                         |
-| A blocks B; existing direct thread                             | `@b (blocked)`, history visible, composer disabled                     | History visible, handle normal, composer disabled with `@A has blocked you`               | N/A                                           | Both directions blocked at DB/RLS; no new messages or push                                |
-| B blocks A too; existing direct thread                         | `@b (blocked)`, history visible, composer disabled                     | `@a (blocked)`, history visible, composer disabled                                        | N/A                                           | Independent rows; unblocking one leaves other active; own outgoing label takes precedence |
-| A blocks B; group with A as post originator, B participant     | `@b (blocked)`; all history visible; A can send                        | Only messages `<= started_at`; composer disabled `@A has blocked you`; no new unread/push | `@b (blocked)`; all history visible; can send | B's inserts rejected; B's read/list/realtime filtered; memberships retained               |
-| A blocks B; group with A as originator, B not yet member       | Candidate list omits B; adding B rejected                              | Cannot see A's post or join through normal paths                                          | B excluded from candidates                    | Originator/candidate active block either direction blocks add; existing members stay      |
-| A blocks B; group with B as originator, A participant          | Group interactive; B handle normal; post excerpt hidden from A         | Group interactive; own post visible; A handle normal                                      | Unaffected                                    | Originator did not perform block, so group rights unchanged                               |
-| B blocks A; group with A as originator, B participant          | Group interactive; B handle normal                                     | Group interactive; can send; A handle normal                                              | Unaffected                                    | Non-originator block does not alter group behavior                                        |
-| A blocks B; group with C as originator, both A and B members   | Group interactive; B handle normal; C's post visible                   | Group interactive; A handle normal; C's post visible                                      | C unaffected                                  | Only group originator's own outgoing block restricts a group                              |
-| A blocks B; A opens handle-filtered Chats for B                | CTA shows Unblock (own active block)                                   | N/A                                                                                       | N/A                                           | CTA reflects only viewer's outgoing block; confirmation on block/unblock                  |
-| A blocks B; B opens handle-filtered Chats for A                | N/A                                                                    | CTA shows Block (reverse block not disclosed); shared history still listed                | N/A                                           | Reverse blocks hidden; tapping Block creates B→A while A→B remains active                 |
-| A blocks B; Settings → Blocked for A                           | Lists B with started time; Unblock available                           | N/A                                                                                       | N/A                                           | Only own active outgoing blocks listed; unblock confirmed; ended row retained             |
-| A blocks B; Settings → Blocked for B                           | N/A                                                                    | Does not list A from A's block; lists A only if B also has outgoing block                 | N/A                                           | Privacy: reverse block never shown as a block you can manage                              |
-| A unblocks B; B has no block on A                              | Posts visible again; direct composer enabled; groups restore per rules | Same                                                                                      | Unaffected                                    | A→B row gets `ended_at`; hidden messages become visible on refresh; swipes retained       |
-| A unblocks B; B still has B→A active                           | B's screen no longer shows A; filtered CTA returns to Block            | B's own list still shows A; pair remains blocked by direct/posts rules                    | N/A                                           | Reverse row remains; effects persist until B unblocks; A cannot see reverse block         |
-| A re-blocks B after unblocking                                 | New active row with new `started_at`                                   | New incoming block; group freeze window begins at new `started_at`                        | Affected groups reapply rules                 | New row created; old ended row preserved; at most one active row per pair                 |
-| Blocked user attempts direct message insert or hidden read RPC | N/A                                                                    | Request rejected by DB policy/RPC                                                         | N/A                                           | RLS and SECURITY DEFINER guards enforce regardless of client/API                          |
-| Either user deletes account                                    | Active/history rows for that auth user removed by FK cascade           | Same                                                                                      | Unaffected                                    | Existing account deletion cascade applies                                                 |
+- Post closure/expiry does not automatically close or reopen an existing group chat.
 
-### Block entry points and controls
+### Direct chat close/open
 
-- **Direct chat:** either participant can block the other from the thread, with confirmation
-  explaining that posts and direct messaging will be hidden/disabled.
+- Each direct participant has their own close flag.
 
-- **Group chat:** only the post originator can block a participant from group management, with
-  confirmation.
+- A direct chat is read-only whenever **either** member's close flag is set. No new messages from
+  either side are accepted while any flag is open.
 
-- **Handle-filtered Chats screen:** when filtered by a user handle, add a second CTA next to the
-  existing clear-filter CTA. It shows **Block** when the viewer has no active outgoing block and
-  **Unblock** when the viewer does. Both actions require confirmation. The CTA is hidden when the
-  filter targets the viewer. Blocking here is global; group effects still follow the
-  originator-only rule.
+- Each member can set their own flag (even if the other member already closed) and can clear only
+  their own flag.
 
-- **Settings → Blocked screen:** new Settings button opens a screen listing the viewer's active
-  outgoing blocks (handle, started time) with an Unblock action. Unblock requires confirmation and
-  removes only the viewer's outgoing block. No block-by-handle input exists on this screen.
+- If only one member has closed, only that member's reopen restores messaging. If both have closed,
+  both must reopen before messaging works again.
 
-### Blocking and group membership changes
+- Close requires confirmation; reopen applies immediately.
 
-Existing group memberships are never removed by blocking. If an active block exists either
-direction between a post originator and a candidate user:
+- Closed direct chats remain listed with full history readable. Closing does not remove the thread
+  or alter blocks; closing/reopening never bypasses an active block.
 
-- The candidate is omitted from add-to-group candidate lists and cannot be newly added.
+- Direct chats cannot be left; close/reopen is the only participation control.
 
-- Adding/syncing group members rejects the blocked pair.
+### Composition with blocks and post lifecycle
 
-- Existing blocked members remain in the group and must not be silently dropped by candidate
-  filtering or group-save flows.
+- Blocking rules remain authoritative: direct blocked pairs stay read-only, originator-blocked
+  group targets stay muted/frozen, and non-originator group blocks remain group-neutral.
 
-- A direct thread's add-to-group affordance is unavailable when the pair is blocked.
+- Reopen never bypasses an active block. Rejoin while blocked is rejected as above.
 
-Blocks performed by non-originators do not restrict third-party groups, consistent with the
-originator-only group rule.
+- Post close/expiry continues to affect new posts/new group additions as today, but does not change
+  chat open/closed or left/rejoin state.
+
+- Soft state preserves existing privacy invariants: no coordinates, handles, or member details are
+  exposed beyond current safe payloads; frozen views respect block and post-reference hiding.
+
+### Scenario summary
+
+| Action / state                                    | Effect on actor                                                     | Effect on others                                                        | History / list                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Non-originator leaves active group                | Active -> left; frozen history; Rejoin CTA; no push/unread/realtime | Unchanged; active member list excludes leaver; left membership retained | Leaver keeps frozen thread in Chats; others continue normally |
+| Left member rejoins                               | Active again; full history; subject to closed/block checks          | Membership returns; others see active participant                       | Rejoin rejected if active block with originator               |
+| Originator adds a left member                     | Rejected                                                            | None                                                                    | Only self-rejoin works                                        |
+| Originator removes member                         | Removed state; loses access; thread hidden                          | Active member list excludes member                                      | Originator can re-add unless blocked                          |
+| Originator closes group                           | All active participants read-only                                   | Same; no new messages from anyone                                       | History/list preserved; reopen restores                       |
+| Originator reopens group                          | Sends restored subject to blocks                                    | Same                                                                    | Closed state cleared                                          |
+| Direct member closes                              | Own flag set; whole thread read-only                                | Other member read-only; sees closed state                               | History/list preserved                                        |
+| Direct member reopens                             | Own flag cleared; messaging resumes only if other flag clear        | Other member sees remaining state                                       | Both closed require both reopen                               |
+| Direct member already closed closes/reopens again | Idempotent no change                                                | Unchanged                                                               | No duplicate effects                                          |
+
+### UI and controls
+
+- Active group: originator sees **Close chat**; non-owner sees **Leave group**.
+
+- Closed group: originator sees **Reopen chat**; non-owner still sees **Leave group**; composer is
+  disabled with closed-state copy.
+
+- Left group: frozen history, **Rejoin** action, no composer; row is marked as left in Chats.
+
+- Direct: each member sees **Close chat** when their own flag is unset and **Reopen chat** when it
+  is set. Disabled composer reflects `You closed this chat`, `Chat closed`, or both-closed copy.
+
+- Leave and close require confirmation explaining effects; rejoin and reopen are immediate.
+
+- Historical sender handles remain visible in frozen/active history even if the sender left or was
+  removed, so history does not degrade into anonymous messages.
 
 ## Key Design Decisions
 
-| Decision                        | Choice                                                                                                                                                 | Rationale                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| Block storage                   | Directed soft rows with `started_at`/`ended_at`, one active per pair                                                                                   | Preserves history and supports unblock/re-block                                   |
-| Reverse blocks                  | Independent rows per direction, invisible reverse status                                                                                               | Each user controls only own blocks; no unilateral undo of another user's block    |
-| Post visibility                 | Mutual hide + shortlist hide, swipes retained                                                                                                          | Avoids contact through discovery without destructive data changes                 |
-| Direct chat enforcement         | Read-only for both when any active block exists                                                                                                        | Symmetric contact cutoff; history retained                                        |
-| Group chat enforcement          | Only post originator's outgoing block mutes target                                                                                                     | Matches originator ownership of post groups; non-originator groups unaffected     |
-| Blocked display                 | Blocker sees `(blocked)` handle; target sees disabled composer and incoming placeholder; target in originator group sees only `<= started_at` messages | Clear safety state without deleting history; no leak of post-block group activity |
-| Existing thread post references | Hidden as "Post unavailable" when post author blocked                                                                                                  | Enforces "won't see your posts" even in old chats                                 |
-| Chat list/unread/push/realtime  | Respect target's frozen eligibility window                                                                                                             | Prevents side-channel leaks of hidden messages                                    |
-| Entry points                    | Direct chat, originator group management, handle-filtered Chats CTA                                                                                    | Contextual blocking only; no handle enumeration                                   |
-| Settings screen                 | Lists own active outgoing blocks, confirmed unblock                                                                                                    | Gives users control over their own blocks without exposing reverse blocks         |
-| Confirmations                   | Required for both block and unblock                                                                                                                    | Block has broad effects; both flows stay deliberate                               |
-| Group adds                      | Reject originator/candidate blocked pairs; existing members stay                                                                                       | Honors either party's intent without removing memberships                         |
-| Enforcement                     | SECURITY DEFINER RPCs + RLS for messages + indexed active-block checks                                                                                 | Client cannot bypass; realtime/direct table access protected                      |
-| Notifications                   | No target push/email; no push/realtime leak of hidden messages                                                                                         | Quiet blocking; only specified UI reveals restrictions                            |
+| Decision                 | Choice                                                                                               | Rationale                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Group departure states   | Active / left (voluntary) / removed (originator)                                                     | Keeps owner removal control separate from self-rejoin       |
+| Voluntary leaver history | Frozen read-only, retained in Chats; Rejoin CTA                                                      | Matches original leave expectations and uses soft row       |
+| Rejoin history           | Restores full history including away messages                                                        | One thread identity; no hidden message copies               |
+| Owner add-back           | Voluntary leavers cannot be added; self-rejoin only                                                  | Respects user's choice to leave                             |
+| Owner removal            | Separate state; current no-access behavior; owner can re-add unless blocked                          | Preserves group management moderation                       |
+| Block + rejoin           | Reject rejoin while block active either direction                                                    | Rejoin is membership reactivation; mirrors group-add guards |
+| Group close              | Originator shared message gate; membership unchanged                                                 | Simple reversible no-message state; no trapping users       |
+| Direct close             | Per-member flags, any open flag read-only, each clears own only                                      | Matches "both closed require both reopen"                   |
+| Post lifecycle           | Independent of chat close/rejoin                                                                     | Existing chats survive post close/expiry; explicit control  |
+| Confirmations            | Leave/close confirm; rejoin/reopen immediate                                                         | Broad effects need deliberate action; undo is low-risk      |
+| History identity         | Preserve sender handles for departed members                                                         | "See history" must not become anonymous text                |
+| Storage                  | Soft states/timestamps on existing soft participant rows + thread/direct closure states; no deletion | Additive, reversible, preserves existing data               |
 
 ## Integration Points
 
-- **Database schema and functions:** add block storage and block/unblock/blocked-list RPCs
-  following existing authenticated SECURITY DEFINER patterns with pinned search paths and
-  least-privilege grants. Update deck, interested list/count, swipe/start-chat guards, thread
-  detail/list, message read/insert policies, realtime delivery, unread counts, push trigger, group
-  candidate/add/sync guards, and account deletion cascade.
+- **Database:** extend participant membership state to distinguish voluntary leave from originator
+  removal; add group close state on threads and direct per-member close flags; update RLS and
+  security-definer RPCs for leave, rejoin, close, reopen, member management, reads/lists, unread
+  counts, push delivery, and realtime visibility.
 
-- **App API/types:** block/unblock/list RPC wrappers; thread summary/detail fields indicating
-  blocked handle labels, frozen window, disabled composer reason, and post-reference visibility.
+- **Chat surfaces:** ChatThread shows active/closed/left states, controls, confirmations, frozen
+  messages/historical sender handles, and disabled composer states. Chats list shows left thread
+  markers and frozen previews, excludes removed threads, and reflects closed/read-only state
+  without leaking hidden messages.
 
-- **App screens:** Settings button + Blocked screen; Chats handle-filter CTA + confirmation; direct
-  chat block action; group management block-member action; ChatThread handle labels/placeholders,
-  disabled composer, filtered messages; chat list preview/unread behavior; post cards/shortlist
-  filtering already driven by RPC results.
+- **Group management:** voluntary-left members are excluded from add candidates and add/sync
+  operations; removed members remain re-addable unless blocked. Existing owner removal flow
+  preserved.
 
-- **Preserved contracts:** existing privacy invariants (coordinates never exposed), anonymous
-  poster behavior, existing thread history, swipe rows, group participations, keyset pagination
-  behavior for unaffected users, and non-blocked group member behavior.
+- **Preserved contracts:** existing active threads default open; existing messages/thread
+  identities stay; existing blocks, post privacy, group limits, keyset pagination, and check
+  semantics remain intact for unaffected users.
 
 ## Data & Schema
 
-- Add `blocks` table with `performer_id`, `target_id`, `started_at`, `ended_at` (nullable), foreign
-  keys to auth users with account-deletion cascade, and self-check.
+- Extend participant membership with departure metadata (timestamp and reason/state) so voluntary
+  leave versus originator removal is unambiguous.
 
-- Enforce at most one active row per `(performer_id, target_id)` with a partial unique index where
-  `ended_at IS NULL`; support re-blocking by inserting a new row.
+- Store the group closure state on the thread (controlled by originator); store per-member direct
+  closure flags on participant rows (only meaningful for direct threads).
 
-- Index active lookups by performer and target to keep discovery/chat/RLS checks efficient.
+- Rejoin reactivates the existing participant row rather than creating a duplicate; history is
+  retained continuously.
 
-- RLS/table privileges keep blocks server-managed through RPCs; clients never read arbitrary block
-  rows directly.
+- Legacy soft-deleted rows created by the current soft-delete foundation have no reason/closure
+  metadata; treat them as originator-removed/inactive so they do not retroactively appear as
+  frozen-history leavers.
 
-- Use either-direction active checks for post visibility and direct threads; use
-  originator-directed checks for group send/read restrictions.
-
-- No destructive migration, backfill, or stored-data rewrite. Existing users start with no blocks;
-  existing posts, swipes, threads, participants, and messages are untouched.
+- Migrations are additive; no messages, participants, threads, or posts are deleted or rewritten.
+  Existing active threads start open, with no direct close flags set.
 
 ## Non-Functional Requirements
 
-- **Performance:** active-block checks are indexed and set-based inside existing paginated RPCs; no
-  per-row N+1 client filtering; deck/shortlist/chat pagination and cursors remain valid.
+- **Performance:** active/left/closed checks are indexed and set-based in existing RPCs; frozen
+  cutoff checks avoid N+1 and preserve pagination cursors.
 
-- **Security:** block/unblock/list authorization is server-side; message insert/select RLS and
-  realtime respect blocks; hidden posts use generic unavailable errors; clients cannot manipulate
-  or enumerate reverse blocks; no coordinates or private data added to payloads.
+- **Security:** membership and close transitions are server-side RPCs with authorization checks;
+  RLS rejects sends and hides post-leave/post-removal messages; frozen views/rejoin never bypass
+  blocks or expose coordinates/reporter-style private data.
 
-- **Observability:** soft block rows with timestamps are the accountability record; no new
-  analytics required.
+- **Observability:** soft state timestamps and departure reason are the accountability record; no
+  new analytics or logging required.
 
-- **Backwards compatibility:** additive migration; behavior unchanged for users with no active
-  blocks; old rows remain readable after block/unblock; unblock restores prior visibility without
-  resurrecting removed data.
+- **Backwards compatibility:** additive migration; active users see no change; legacy inactive rows
+  remain inactive; reopened chats restore behavior subject to existing blocks.
 
-- **Localization/accessibility:** new UI strings in all supported locales; dialogs/CTAs keyboard
-  operable with clear labels.
+- **Localization/accessibility:** all new controls/status copy localized; confirmation sheets and
+  read-only states keyboard-operable and not color-only.
 
 ## Error Handling
 
-- Block/unblock are transactional server operations; idempotent retries succeed without duplicate
-  active rows; self-block and invalid actors are rejected.
+- Mutations are atomic and validate current state server-side; repeated idempotent actions are safe
+  no-ops or unchanged state.
 
-- UI requires confirmation for block/unblock; failed calls leave UI state unchanged and show an
-  error. Successful calls refresh affected thread, chat list, blocked screen, and post surfaces.
+- Unauthorized actions are rejected: owner leave, non-owner group close/reopen, removed member
+  self-rejoin, blocked rejoin, unauthenticated calls, unknown/removed threads.
 
-- If a hidden message arrives or a target tries to send after block activation, DB/RLS rejects or
-  filters it; UI shows generic send failure and refreshes to the disabled composer rather than
-  displaying hidden content.
+- Failed actions leave persisted state unchanged and show an error; no optimistic UI. Successful
+  actions refresh the thread/list/badges.
 
-- Concurrent block/unblock requests rely on the partial unique index and transactional state
-  checks; first active state wins without corrupting history.
+- Send races with closing/leaving are rejected by RLS/RPC and refresh to disabled composer;
+  reopen/rejoin refreshes full visible history.
 
-- Unblocking a row already ended is a no-op success; reverse active blocks continue to enforce.
+- Rejoin while blocked returns an error without revealing block direction; user must resolve block
+  then retry.
 
-- Rollback: end all active blocks and revert app reads; additive schema remains harmless. No data
-  deletion is needed to disable behavior.
+- Rollback: additive schema and states; closing all chats or reverting read checks is safe; no
+  destructive data cleanup required.
 
 ## Phasing
 
-- **MVP:** full block table/RPC/RLS enforcement, all discovery/chat/group/list/realtime/push rules,
-  display scenarios, entry points, confirmations, Settings Blocked screen, localization, DB tests,
-  and app tests/e2e coverage.
+- **MVP:** soft membership state split (active/left/removed), frozen group leaver history and
+  self-rejoin, block-gated rejoin, owner cannot add voluntary leavers, group originator
+  close/reopen, direct per-member close flags, state-aware UI/confirmations, RLS/unread/push/list
+  enforcement, localization, DB/app tests.
 
-- **Deferred:** reports, moderation console/removal, redesigned leave/rejoin chats, owner transfer,
-  notifications to target, admin/rate-limit tooling.
+- **Deferred:** system messages, leave/close notifications, originator leave/transfer, direct
+  leave, archived/hidden left threads, analytics, and moderation/report integration.
 
 ## Success Criteria
 
-- [ ] Blocking creates one active directed row; unblock ends it; re-block creates a new row;
-      reverse blocks are independent and invisible as reverse status.
+- [ ] Non-originator leaving a group sets voluntary-left state, freezes their visible history in
+      Chats, removes live membership, and exposes Rejoin without affecting other members.
 
-- [ ] Active block hides both users' posts from deck, interested list, count badge, and
-      post-targeted RPCs, while preserving swipe rows.
+- [ ] Voluntary leaver can self-rejoin and regain active membership plus full history, unless an
+      active block exists either direction with the originator.
 
-- [ ] Direct threads freeze for both sides; UI shows handle `(blocked)` / incoming placeholder and
-      disabled composer; DB rejects bypass inserts.
+- [ ] Originator cannot add/re-add a voluntary leaver via candidate lists, sync, or one-tap add;
+      removed members remain distinct and re-addable unless blocked.
 
-- [ ] Originator-blocked groups mute the target, freeze target's message view at `started_at`, hide
-      new preview/unread/push/realtime updates from target, and leave third parties unaffected.
+- [ ] Originator can close/reopen group, blocking all active sends while closed including their
+      own, without changing membership/history/list; post close/expiry does not alter closure.
 
-- [ ] Non-originator group chats keep send behavior unchanged; blocked post references are hidden
-      in existing thread headers/lists as "Post unavailable".
+- [ ] Direct members have independent close flags; any set flag makes the chat read-only; each only
+      clears their own; both closed requires both reopen; blocks remain authoritative.
 
-- [ ] Entry points work with confirmations: direct chat, originator group management,
-      handle-filtered Chats CTA, and Settings Blocked screen.
+- [ ] Historical sender handles remain visible for departed members; hidden post-leave/removed
+      messages do not appear in reads, previews, unread, push, or realtime.
 
-- [ ] Group adds reject originator/candidate blocked pairs while preserving existing memberships.
+- [ ] Confirmations apply to leave/close; rejoin/reopen apply immediately; all new copy localized.
 
-- [ ] Unblock restores visibility/chat ability according to remaining reverse blocks, with no data
-      deletion.
-
-- [ ] DB/RLS tests and app/e2e tests cover post hiding, direct/group chat rules, blocked labels,
-      frozen history, unread/push/realtime suppression, entry points, confirmations, and blocked
-      screen.
+- [ ] Legacy soft-deleted rows remain inactive as originator-removed; existing active flows and
+      block behavior pass; DB/RLS tests and app/e2e tests cover all states.
 
 ## Open Questions
 

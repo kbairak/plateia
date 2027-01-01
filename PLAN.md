@@ -1,572 +1,549 @@
-# Plan: User Blocking
+# Plan: Leaving and Closing Chats
 
 ## Assumptions
 
-- **Blocked screen route:** add `/settings/blocked` inside the authenticated `AppLayout` in
-  `app/src/app/router.tsx`. Settings gets a button navigating there.
+- **Builds on current working tree:** `app/supabase/migrations/0007_soft_thread_participants.sql`
+  is already present/applied locally and adds `thread_participants.left_at`. Do not re-add
+  `left_at`; add new state in the next migration.
 
-- **Group originator identity:** use the group thread's `thread_participants.role = 'owner'`
-  participant as the post originator for all group block checks, display labels, and RLS. This
-  matches existing group creation and survives post deletion.
+- **Exact state columns:** add `threads.closed_at timestamptz` for group close state;
+  `thread_participants.closed_at timestamptz` for direct per-member close flags;
+  `thread_participants.left_reason text` with values `'left'` (voluntary) and `'removed'`
+  (originator removal). Legacy `left_at IS NOT NULL` rows are backfilled to `'removed'`. Enforce
+  consistency: active rows have both `left_at`/`left_reason` NULL; inactive rows have both
+  non-null.
 
-- **Direct-chat identity privacy:** existing direct-thread handle reveal stays intact. The direct
-  block action is shown only when the peer is already revealed (`other_user_id`/`other_handle`
-  non-null). If an incoming direct block exists while the blocker's handle is still anonymous,
-  return `incoming_blocker_handle = NULL` and render generic blocked placeholder copy
-  (`chatThread.blockedGeneric`).
+- **RPC names/errors:** `rejoin_group(p_thread_id uuid)`, `close_thread(p_thread_id uuid)`,
+  `reopen_thread(p_thread_id uuid)`; existing `leave_group(p_thread_id uuid)` is extended.
+  - Owner leave: existing `owner_cannot_leave` (`22023`).
 
-- **Direct both-direction display precedence:** if the viewer has an outgoing active block, render
-  `@other (blocked)` and disable composer. If the viewer has no outgoing block but has incoming
-  block, keep normal handle and show incoming placeholder. Composer placeholder uses
-  `incoming_blocker_handle` only when `outgoing_block_active` is false; otherwise keep normal
-  composer placeholder while disabled.
+  - Non-owner group close/reopen, removed/non-participant self-rejoin, removed reads: `forbidden`
+    (`42501`).
 
-- **New RPC/field names:** `block_user(p_target_id uuid)`, `unblock_user(p_target_id uuid)`,
-  `get_my_blocks()` returning `target_id`, `handle`, `started_at`; additional thread fields named
-  as specified below. Keep existing RPC names and existing fields intact.
+  - Voluntary-left owner add/re-add: `member_left` (`22023`).
 
-- **Generic blocked-post error:** blocked post interactions raise `post_unavailable` (`P0001`), the
-  same as closed/expired/missing posts, to avoid exposing block state through RPC errors.
+  - Blocked self-rejoin: `rejoin_blocked` (`P0001`), generic; never reveal block direction.
 
-- **Filtered Chats block CTA:** use the existing `user`/`handle` query params. Hide the CTA when
-  `userFilter` is absent or equals the signed-in user's id.
+  - Unknown thread: existing `thread_not_found` (`P0002`).
 
-- **No live notification to target:** blocking does not publish blocks or push to the target.
-  Target UIs pick up new restrictions on next fetch/load or after a failed send refresh.
+- **Idempotency:** leave on already voluntary-left is a no-op success; rejoin on active is a no-op
+  success; close/reopen on already-target state is a no-op success. Removed users can never
+  self-rejoin/leave-return; owner leave always rejected.
 
-- **Out of scope preserved:** `leave_group` and existing leave behavior are not changed.
+- **Left-view member snapshot:** for a `my_status = 'left'` viewer, `get_thread` returns `members`
+  and `member_count` as members active at the viewer's `left_at` cutoff using
+  `joined_at <= viewer_left_at AND (left_at IS NULL OR left_at > viewer_left_at)`. Active viewers
+  continue to see active members only.
+
+- **Historical sender handles:** `get_thread` adds `participant_handles jsonb` mapping every
+  participant row (active/left/removed) user id to profile handle, so ChatThread can render
+  historical senders by handle instead of anonymous.
+
+- **Left-thread list inclusion:** voluntary-left group threads remain in `get_my_threads` even if
+  they have no visible messages; removed threads remain excluded. `p_user_id` chat filtering
+  matches any participant row for history continuity.
+
+- **`mark_thread_read`:** active member updates read mark; voluntary-left returns no-op success;
+  removed/non-member forbidden.
+
+- **Read/write split:** `_is_thread_member` stays active-only for send/membership/mutation checks.
+  Reads use `_can_read_thread` / `_is_message_visible_to` with voluntary-left frozen cutoff. Active
+  block freeze remains applied to visible history.
+
+- **API append-only fields:** append fields to existing RPC return shapes; existing clients/tests
+  may need updating only for expected new behavior.
+
+- **UI priority:** left state hides/replaces composer with Rejoin. Otherwise composer disabled for
+  `composer_blocked || chat_closed`; existing block placeholder copy takes precedence over
+  closed-state copy when both apply.
 
 ## Codebase Context
 
-- **Migrations are consolidated/latest-wins:** do not edit earlier migrations. Add
-  `app/supabase/migrations/0006_blocks.sql`. Copy the latest versions of functions being replaced:
-  - `get_deck`, `swipe_post` from `0001_init.sql`
+- Working tree has uncommitted `0007_soft_thread_participants.sql` + tests. It adds `left_at`,
+  filters all active queries/RLS, and makes `leave_group`/`sync_post_group_members` soft-delete;
+  this plan extends those semantics so **voluntary left** rows are readable/frozen and **removed**
+  rows stay inactive.
 
-  - `get_interested`, `count_my_interested`, `start_chat`, `get_post_group_candidates`,
-    `sync_post_group_members`, `_unread_thread_count_for`, `tg_notify_message_push` from
-    `0002_group_chats.sql`
+- Latest definitions to modify are in `0007_soft_thread_participants.sql` and `0006_blocks.sql`:
+  `_is_thread_member`, `_is_message_visible_to`, `_can_send_message`, `_unread_thread_count_for`,
+  `_can_read_message` (wrapper), `get_thread`, `get_my_threads`, `leave_group`,
+  `get_post_group_candidates`, `sync_post_group_members`, `add_peer_to_post_group`,
+  `ensure_post_group`, `start_chat`, `mark_thread_read`, `tg_notify_message_push`.
 
-  - `get_my_threads` from `0005_group_in_chats.sql`
+- App entry points: `app/src/pages/ChatThread.tsx` (leave/block/group controls, composer, message
+  sender lookup), `app/src/pages/Chats.tsx` (list/left/closed markers), `app/src/lib/api.ts`,
+  `app/src/lib/types.ts`, i18n `en.json`/`el.json`, `GroupSheet.tsx` (candidates server-driven).
 
-  - `get_thread`, `add_peer_to_post_group` from `0004_add_to_group.sql`
+- Existing blocks rules must stay intact: `_is_blocked_pair` either direction hides posts/direct
+  and rejects group add/rejoin when originator/candidate blocked; originator block freezes/mutes
+  active group targets; non-originator blocks do not restrict group behavior.
 
-- **SQL conventions:** `SECURITY DEFINER`, pinned `SET search_path = public, extensions, pg_temp`,
-  `auth.uid()` checks, explicit `REVOKE ... FROM public, anon` +
-  `GRANT EXECUTE ... TO authenticated` for RPCs. Internal helpers must be revoked from
-  `authenticated`. Tables added after baseline need explicit
-  `REVOKE ALL ... FROM public, anon, authenticated`.
+- Tests: `014_group_chats.sql` and `018_soft_thread_participants.sql` currently assert old
+  leave-loses-access behavior and must be updated. Playwright `group-chat.spec.ts` asserts Bob's
+  left group disappears and must be updated. `017_blocks.sql` must remain green.
 
-- **RLS helpers called from policies must be executable by `authenticated`:** `_is_thread_member`
-  is granted to authenticated because policies call it. Keep internal `_is_blocked_pair` revoked;
-  expose only user-scoped policy helpers `_can_read_message` / `_can_send_message` to
-  authenticated.
-
-- **Messages use direct client inserts/selects:** `app/src/lib/api.ts` uses
-  `supabase.from('messages')`. Enforcement must be in RLS on `public.messages`; UI disabling alone
-  is insufficient.
-
-- **Group chat model:** one optional group per post; post author is `thread_participants` owner.
-  Direct and group threads share `thread_participants`, `messages`, realtime, unread, and push.
-
-- **App patterns:** Settings/Blocked use `Sheet` for confirmations with busy/error state (see
-  `Settings.tsx` delete-account sheet and `ChatThread.tsx` leave-group sheet). All UI copy uses
-  i18n keys in `app/src/i18n/locales/en.json` and `el.json`; `noHardcodedText.test.ts` must pass.
-
-- **Tests/formatting:** pgTAP tests live in `app/supabase/tests` and rely on seeded users `111...`
-  author / `222...` viewer. Playwright e2e uses local Supabase helpers. SQL must pass
-  `make fmt-sql` / `make lint-sql`.
+- SQL style: SECURITY DEFINER + pinned search_path, explicit revoke/grant, `make fmt-sql`, pgTAP
+  fixtures seeded author `111...`/viewer `222...`.
 
 ## Phases
 
-### Phase 1 — Database foundation + enforcement
+### Phase 1 — Migration 0008: membership states, RLS, mutations
 
-> Prerequisite: none
+> Prerequisite: existing `0007_soft_thread_participants.sql` in working tree. Create
+> `app/supabase/migrations/0008_leave_close_chats.sql`.
 
-Create `app/supabase/migrations/0006_blocks.sql`.
+1. **Schema changes in `0008_leave_close_chats.sql`:**
+   - `ALTER TABLE public.threads ADD COLUMN IF NOT EXISTS closed_at timestamptz;`
 
-1. **Create `public.blocks` table.**
-   - Columns: `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`,
-     `performer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`,
-     `target_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`,
-     `started_at timestamptz NOT NULL DEFAULT now()`, `ended_at timestamptz`.
+   - `ALTER TABLE public.thread_participants ADD COLUMN IF NOT EXISTS left_reason text;`
 
-   - Constraints: `CHECK (performer_id <> target_id)`,
-     `CHECK (ended_at IS NULL OR ended_at >= started_at)`.
+   - `ALTER TABLE public.thread_participants ADD COLUMN IF NOT EXISTS closed_at timestamptz;`
 
-   - Partial unique index for one active row per directed pair:
-     `CREATE UNIQUE INDEX blocks_one_active_per_pair ON public.blocks (performer_id, target_id) WHERE ended_at IS NULL;`
+   - Backfill legacy rows:
+     `UPDATE public.thread_participants SET left_reason = 'removed' WHERE left_at IS NOT NULL AND left_reason IS NULL;`
 
-   - Add partial indexes `blocks_active_performer_idx` on `(performer_id) WHERE ended_at IS NULL`
-     and `blocks_active_target_idx` on `(target_id) WHERE ended_at IS NULL`.
+   - Add checks (drop/recreate if needed):
+     `left_reason IN ('left','removed') OR left_reason IS NULL`;
+     `(left_at IS NULL AND left_reason IS NULL) OR (left_at IS NOT NULL AND left_reason IS NOT NULL)`.
 
-   - `ALTER TABLE public.blocks ENABLE ROW LEVEL SECURITY;`
-     `REVOKE ALL ON TABLE public.blocks FROM public, anon, authenticated;`
+   - Add partial active/left lookup indexes if needed; existing active indexes cover active reads.
 
-2. **Add internal + policy helper functions** (all `SECURITY DEFINER`, pinned search_path):
-   - `public._is_blocked_pair(p_a uuid, p_b uuid) RETURNS boolean STABLE` — true when an active
-     block exists in either direction between `p_a` and `p_b`. Revoke from public, anon,
-     authenticated (server-only).
+2. **Read helpers + RLS (`0008`):**
+   - Add `public._can_read_thread(p_thread_id uuid) RETURNS boolean STABLE SECURITY DEFINER` with
+     pinned search_path: true iff caller has a `thread_participants` row with
+     `left_at IS NULL OR left_reason = 'left'`. Revoke public/anon; grant execute to authenticated
+     (threads RLS calls it).
 
-   - `public._is_message_visible_to(p_user uuid, p_thread_id uuid, p_created_at timestamptz) RETURNS boolean`
-     — server-only. True when `p_user` is a thread participant AND either thread is not a group or
-     no active block from the thread owner (`role='owner'`) to `p_user` has
-     `started_at < p_created_at` (allow messages with `created_at <= started_at`; hide strictly
-     after). Direct threads always return membership-only visibility for existing history. Revoke
-     from public, anon, authenticated.
+   - Replace `threads_select_member` policy to `USING (public._can_read_thread(id))`.
 
-   - `public._can_read_message(p_thread_id uuid, p_created_at timestamptz) RETURNS boolean` — grant
-     execute to authenticated. Wraps
-     `_is_message_visible_to(auth.uid(), p_thread_id, p_created_at)`.
+   - Update `_is_message_visible_to(p_user,p_thread,p_created_at)`:
+     - membership condition becomes participant row where
+       `left_at IS NULL OR (left_reason = 'left' AND p_created_at <= left_at)`;
 
-   - `public._can_send_message(p_thread_id uuid) RETURNS boolean` — grant execute to authenticated.
-     True only if `auth.uid()` is a thread member and:
-     - direct thread: no active block exists either direction between caller and any other
-       participant;
+     - keep originator active-block freeze
+       (`ACTIVE block performer = owner target=p_user AND p_created_at > started_at` => hidden);
+       removed rows (`left_reason='removed'`) hidden.
 
-     - group thread: no active block exists with `performer_id = thread owner` and
-       `target_id = auth.uid()`.
+   - Update `_can_send_message(p_thread_id)`:
+     - require active participant (`left_at IS NULL`);
 
-3. **Add block RPCs:**
-   - `public.block_user(p_target_id uuid) RETURNS void`: require auth; reject
-     null/self/non-existent target with `invalid_target` (`22023`); insert active row idempotently
-     using `ON CONFLICT (performer_id, target_id) WHERE ended_at IS NULL DO NOTHING`. Do not touch
-     reverse block rows, swipes, participants, messages, or posts.
+     - reject if direct and any direct participant has `closed_at IS NOT NULL`;
 
-   - `public.unblock_user(p_target_id uuid) RETURNS void`: require auth; reject null target with
-     `invalid_target`;
-     `UPDATE blocks SET ended_at = now() WHERE performer_id = auth.uid() AND target_id = p_target_id AND ended_at IS NULL;`
-     no-op when none.
+     - reject if group and `threads.closed_at IS NOT NULL`;
 
-   - `public.get_my_blocks() RETURNS TABLE(target_id uuid, handle text, started_at timestamptz)`:
-     active rows where `performer_id = auth.uid()`, joined to `profiles`, ordered by
-     `started_at DESC, handle, target_id`. Never return reverse rows.
+     - keep existing direct block either-direction and group owner-block checks.
 
-   - Apply explicit `REVOKE ALL ... FROM public, anon` and `GRANT EXECUTE ... TO authenticated`.
+   - Keep `messages_select_member` => `_can_read_message` and `messages_insert_member` =>
+     `_can_send_message`.
 
-4. **Replace message RLS policies on `public.messages`:**
-   - `DROP POLICY IF EXISTS messages_select_member` then create
-     `FOR SELECT USING (public._can_read_message(thread_id, created_at))`.
+   - Update `mark_thread_read`: active updates `last_read_at`; voluntary-left no-op success;
+     removed/non-member raises `forbidden`.
 
-   - `DROP POLICY IF EXISTS messages_insert_member` then create
-     `FOR INSERT WITH CHECK (sender_id = auth.uid() AND public._can_send_message(thread_id))`.
+3. **Mutation RPCs (`0008`):**
+   - Replace `leave_group(p_thread_id uuid)`:
+     - auth; thread group exists else `thread_not_found`.
 
-   - Leave table grants (`GRANT INSERT ON messages TO authenticated`, select grant from baseline)
-     unchanged.
+     - Load caller participant row (`role, left_at, left_reason`).
 
-5. **Add mutual post filtering/guards:**
-   - `get_deck`: add `AND NOT public._is_blocked_pair(v_uid, p.author_id)` to `WHERE`. Keep return
-     shape/cursor unchanged.
+     - If row missing or `left_reason='removed'`: `forbidden`.
 
-   - `swipe_post`: after post/status checks, if `_is_blocked_pair(v_uid, v_post.author_id)` raise
-     `post_unavailable` (`P0001`). Do not delete existing swipes.
+     - If active owner: `owner_cannot_leave`.
 
-   - `get_interested`: add `AND NOT public._is_blocked_pair(v_uid, p.author_id)` to `WHERE`. Keep
-     latest 0002 direct-thread lookup logic.
+     - If active non-owner: `UPDATE ... SET left_at = now(), left_reason = 'left'`.
 
-   - `count_my_interested`: use latest 0002 body and add
-     `AND NOT public._is_blocked_pair(auth.uid(), p.author_id)`.
+     - If already voluntary left: no-op success.
 
-   - `start_chat`: use latest 0002 body; after post/status/own checks, if
-     `_is_blocked_pair(v_uid, v_post.author_id)` raise `post_unavailable` (`P0001`).
+   - Add `rejoin_group(p_thread_id uuid)`:
+     - auth; thread group exists else `thread_not_found`.
 
-6. **Replace `get_my_threads`** (drop existing `(integer,text,text,uuid,uuid)` overload first, then
-   create with appended fields):
-   `RETURNS TABLE(thread_id uuid, post_id uuid, post_excerpt text, other_handle text, other_user_id uuid, last_body text, last_at timestamptz, kind text, member_count integer, unread boolean, my_role text, post_unavailable boolean, other_blocked boolean, row_cursor text)`.
-   - Keep existing membership/filter/pagination behavior.
+     - Load caller row; active => no-op success; missing/removed => `forbidden`.
 
-   - For group threads, compute viewer's frozen cutoff: active block where `performer_id` is group
-     owner and `target_id = v_uid`; use its `started_at`, else infinity.
+     - Load active owner participant; if `_is_blocked_pair(auth.uid(), owner_id)` raise
+       `rejoin_blocked` (`P0001`).
 
-   - Compute `last_msg_at`, `last_body`, and `unread` from only messages visible to viewer (for
-     frozen group target, `created_at <= started_at`); use visible latest for `last_at`/sort
-     cursor.
+     - Do not check post status or thread closed state.
 
-   - Post excerpt: resolve post author; if post exists and `_is_blocked_pair(v_uid, author_id)`,
-     return `post_excerpt = NULL` and `post_unavailable = TRUE`; otherwise existing excerpt and
-     `FALSE`.
+     - `UPDATE ... SET left_at = NULL, left_reason = NULL, joined_at = now() WHERE thread_id=p_thread_id AND user_id=auth.uid() AND left_reason='left'`;
+       preserve `last_read_at` so missed messages can surface unread after rejoin.
 
-   - `other_blocked`: for direct threads true when active block
-     `performer_id = v_uid AND target_id = other_id` (outgoing only). False for
-     group/incoming-only.
+   - Add `close_thread(p_thread_id uuid)`:
+     - auth; load thread else `thread_not_found`.
 
-   - Keep existing `other_handle`/`other_user_id` reveal rule unchanged.
+     - Direct: caller active participant else `forbidden`; set caller
+       `closed_at = COALESCE(closed_at, now())`.
+
+     - Group: caller active owner (`role='owner' AND left_at IS NULL`) else `forbidden`; set
+       `threads.closed_at = COALESCE(closed_at, now())`.
+
+   - Add `reopen_thread(p_thread_id uuid)`:
+     - Direct: caller active participant else `forbidden`; clear only caller's `closed_at = NULL`.
+
+     - Group: caller active owner else `forbidden`; clear `threads.closed_at = NULL`.
+
+   - Revoke/grant all new/changed functions following existing patterns (`authenticated` only;
+     internal helpers revoked). `_can_read_thread` must be executable by authenticated because
+     policy invokes it.
+
+### Phase 2 — Migration 0009: thread/list/group read paths and guards
+
+> Prerequisite: Phase 1 complete. Create `app/supabase/migrations/0009_leave_close_reads.sql`.
+
+1. **Replace `get_thread(p_thread_id uuid)`** (`DROP FUNCTION IF EXISTS public.get_thread(uuid)`
+   first; recreate with appended columns):
+   `... existing columns ..., my_status text, chat_closed boolean, you_closed boolean, other_closed boolean, participant_handles jsonb`.
+   - Authorize caller with `_can_read_thread`; else `forbidden`.
+
+   - `my_status = 'left'` iff caller row has `left_reason='left'`; otherwise `'active'`.
+
+   - Group:
+     - `chat_closed = threads.closed_at IS NOT NULL`; `you_closed=false`, `other_closed=false`.
+
+     - `members`/`member_count`: active viewer => active members only (current); left viewer =>
+       snapshot rows where
+       `joined_at <= viewer.left_at AND (left_at IS NULL OR left_at > viewer.left_at)`, joined
+       profiles, role/blocked fields preserved.
+
+     - `is_owner`: caller is active owner.
+
+   - Direct:
+     - `my_status='active'`; `you_closed = caller.closed_at IS NOT NULL`;
+       `other_closed = other active participant.closed_at IS NOT NULL`;
+       `chat_closed = you_closed OR other_closed`.
+
+     - existing `other_handle/other_user_id` reveal, block fields, `can_add_to_group` preserved.
+
+   - `participant_handles`: JSON object from all `thread_participants` rows in this thread joined
+     to profiles (`user_id -> handle`, fallback `'someone'`); includes left/removed historical
+     senders.
+
+   - `can_add_to_group`: false if blocked pair OR peer has a voluntary-left row in this post's
+     group thread (`left_reason='left'`); removed peers can still be re-added.
+
+   - Preserve `post_unavailable`/`post_excerpt`, block display fields, `composer_blocked`,
+     `outgoing_block_active`, `incoming_blocker_handle` logic; UI handles left/closed separately.
+
+   - Reapply revoke/grant for `get_thread(uuid)`.
+
+2. **Replace `get_my_threads(...)`**
+   (`DROP FUNCTION IF EXISTS public.get_my_threads(integer,text,text,uuid,uuid)` first; recreate
+   with appended `my_status text, chat_closed boolean` before `row_cursor`).
+   - Viewer membership selection: participant rows where user matches and
+     `left_at IS NULL OR left_reason = 'left'`; removed excluded.
+
+   - Compute per-thread frozen cutoff = min non-null of viewer `left_at` (if left) and active
+     originator block `started_at` (existing block freeze); active viewer uses block cutoff as
+     today.
+
+   - Include active threads as today; include voluntary-left group threads even without visible
+     messages.
+
+   - `last_body`, `last_msg_at`, `last_at`, ordering/sort cursor, `unread`: use only messages
+     visible under cutoff; force `unread = false` for `my_status='left'`.
+
+   - `member_count`: active count for active viewer; snapshot count at viewer `left_at` for left
+     viewer. `members` not in summary.
+
+   - `post_excerpt`/`post_unavailable` keep block-author hiding; `other_handle/other_user_id`
+     direct reveal and `other_blocked` direct outgoing block unchanged.
+
+   - `my_status`;
+     `chat_closed = group threads.closed_at IS NOT NULL OR direct any participant closed_at IS NOT NULL`.
+
+   - `p_user_id` filter: match any `thread_participants` row for that user (active/left/removed) so
+     historical handle filtering still finds threads.
 
    - Reapply revoke/grant.
 
-7. **Replace `get_thread`** (drop existing `(uuid)` overload first, then create):
-   `RETURNS TABLE(thread_id uuid, post_id uuid, post_excerpt text, other_handle text, other_user_id uuid, kind text, member_count integer, members jsonb, is_owner boolean, can_add_to_group boolean, post_unavailable boolean, composer_blocked boolean, outgoing_block_active boolean, incoming_blocker_handle text)`.
-   - `post_unavailable`/`post_excerpt`: same blocked post-author check as `get_my_threads`; return
-     NULL excerpt when unavailable.
+3. **Update group candidate/add/sync paths:**
+   - `get_post_group_candidates`: omit candidates with a voluntary-left row in the existing post
+     group (`left_reason='left'`); keep removed candidates visible as `in_group=false` so owner can
+     re-add; keep active membership/in-group and blocked logic. Return shape unchanged.
 
-   - Existing direct `other_handle`/`other_user_id` reveal logic unchanged.
+   - `sync_post_group_members`:
+     - preload active targets and any left row reasons for the group;
 
-   - Group `members` jsonb: keep existing objects and add `'blocked', boolean` where true iff
-     active block from group owner to that member. For direct return `'[]'::jsonb`.
+     - reject any requested target with voluntary-left row with `member_left` (`22023`);
 
-   - `composer_blocked`: direct = active block either direction between viewer and other; group =
-     active block from group owner to viewer.
+     - existing active members keep current behavior; removed rows remain eligible for re-add
+       (subject to direct eligibility and blocked-pair check);
 
-   - `outgoing_block_active`: direct = active block viewer -> other; false for group.
+     - removal path sets `left_at=now(), left_reason='removed'` only where `left_at IS NULL` (do
+       not overwrite voluntary-left state);
 
-   - `incoming_blocker_handle`: direct = other's handle when active block other -> viewer AND
-     other_handle is revealed (null otherwise); group = owner handle when active block owner ->
-     viewer, else null.
+     - revive insert clears `left_at=NULL, left_reason=NULL, joined_at=now(), last_read_at=NULL`
+       only when conflicting row has `left_at IS NOT NULL`.
 
-   - `can_add_to_group`: current 0004 condition plus
-     `AND NOT public._is_blocked_pair(v_uid, v_other)`.
+   - `add_peer_to_post_group`: reject voluntary-left peer in existing group with `member_left`;
+     revive removed row clearing both `left_at` and `left_reason`; clear `left_reason` on owner
+     revive. Keep block check.
 
-   - Reapply revoke/grant.
+   - `ensure_post_group` / `start_chat`: all revive `ON CONFLICT` updates clear `left_reason` too
+     (direct revive preserves `closed_at`; do not auto-reopen direct close flags).
 
-8. **Update unread count helper:** replace `_unread_thread_count_for(p_user uuid)` with latest 0002
-   shape plus visibility filter: for group threads where owner has active block on `p_user`, count
-   only messages `created_at <= started_at`; direct threads unchanged. Keep `count_unread_threads`
-   wrapper and internal revoke.
+   - Keep `_unread_thread_count_for` active-only; keep `tg_notify_message_push` active-recipient
+     filtering (closed sends rejected by RLS; left users receive no push).
 
-9. **Update push trigger:** replace `tg_notify_message_push()` from 0002. In the participant loop,
-   skip any recipient where
-   `NOT public._is_message_visible_to(v_recipient, NEW.thread_id, NEW.created_at)`. Keep
-   payload/unread count and fire-and-forget behavior; direct insert is already blocked by RLS.
-   Reapply internal revoke.
+   - Update privileges for replaced functions as needed.
 
-10. **Update group add/candidate RPCs:**
-    - `get_post_group_candidates` (drop/recreate because return shape changes): add
-      `blocked_by_me boolean` to output (active block viewer -> candidate). Candidate WHERE keeps
-      existing members (`in_group = TRUE`) even if blocked; omits blocked non-members
-      (`_is_blocked_pair(v_uid, candidate)`). Reapply grants.
+### Phase 3 — App API/types/i18n
 
-    - `sync_post_group_members`: determine existing group and existing member ids before
-      validation. Reject with `invalid_group_member` (`22023`) any requested target that is not
-      already a member and has an active block either direction with `v_uid`. Existing blocked
-      members already in the group remain allowed in `p_user_ids` so group-save does not silently
-      drop them. Preserve normal delete/insert behavior for explicitly omitted existing members.
-
-    - `add_peer_to_post_group`: after resolving `v_peer`, reject with `invalid_group_member`
-      (`22023`) if `_is_blocked_pair(v_uid, v_peer)`.
-
-    - `ensure_post_group` unchanged.
-
-11. **Privileges + formatting:** ensure every new/updated function has correct revoke/grant and
-    search_path. Run `make fmt-sql` so all SQL uses `pg_format` formatting.
-
-### Phase 2 — App API/types + shared copy
-
-> Prerequisite: Phase 1 complete
+> Prerequisite: Phase 2 complete.
 
 1. **Update `app/src/lib/types.ts`:**
-   - Add `ActiveBlock { target_id: string; handle: string; started_at: string }`.
-
-   - `ThreadMember`: add `blocked: boolean`.
-
-   - `ThreadSummary`: add `post_unavailable: boolean; other_blocked: boolean;`.
+   - `ThreadSummary`: add `my_status: 'active' | 'left'; chat_closed: boolean;`.
 
    - `ThreadDetail`: add
-     `post_unavailable: boolean; composer_blocked: boolean; outgoing_block_active: boolean; incoming_blocker_handle: string | null;`.
-
-   - `GroupCandidate`: add `blocked_by_me: boolean;`.
+     `my_status: 'active' | 'left'; chat_closed: boolean; you_closed: boolean; other_closed: boolean; participant_handles: Record<string, string>;`.
 
 2. **Update `app/src/lib/api.ts`:**
-   - Add `blockUser: (targetId: string) => rpc<void>('block_user', { p_target_id: targetId })` and
-     `unblockUser` similarly; after success dispatch `notifyInterestedChanged()` and
-     `notifyChatsChanged()` so nav badges/lists refresh.
+   - Keep `leaveGroup`; on success `notifyChatsChanged()` (existing).
 
-   - Add `getMyBlocks: () => rpc<ActiveBlock[]>('get_my_blocks')`.
+   - Add `rejoinGroup(threadId)` -> `rpc<void>('rejoin_group', { p_thread_id })`, close/reopen
+     wrappers `closeThread(threadId)` / `reopenThread(threadId)`, each dispatching
+     `notifyChatsChanged()` on success.
 
-   - Existing `getThread`, `getMyThreads`, `getPostGroupCandidates` pass through new fields without
-     signature changes.
+   - `getThread`/`getMyThreads` pass through new fields.
 
-3. **Add i18n keys to `app/src/i18n/locales/en.json` and `el.json`** (use natural Greek
-   translations; no hardcoded UI strings):
-   - `settings.blocked` — Settings button label.
+3. **i18n keys in `app/src/i18n/locales/en.json` and `el.json`** (natural Greek; run
+   `npm run i18n:validate`):
+   - `chats.leftBadge` ("Left"), `chats.closedBadge` ("Closed").
 
-   - `blocked.title`, `blocked.back`, `blocked.loading`, `blocked.errorLoad`, `blocked.empty`,
-     `blocked.unblock`, `blocked.unblockTitle`, `blocked.unblockBody` (with `{handle}`),
-     `blocked.unblockError`.
+   - `chatThread.rejoin` ("Rejoin"), `chatThread.leftThisGroup` ("You left this group. History is
+     read-only until you rejoin."), `chatThread.rejoinError`, `chatThread.rejoinBlockedError`.
 
-   - `chats.postUnavailable`, `chats.blockedHandle` (`@{handle} (blocked)`), `chats.block`,
-     `chats.unblock`, `chats.blockTitle`, `chats.blockBody` (`{handle}`), `chats.unblockTitle`,
-     `chats.unblockBody` (`{handle}`), `chats.blockError`, `chats.unblockError`.
+   - Update existing `chatThread.leaveTitle/leaveBody/leaveError` copy to explain history stays
+     frozen, rejoin is self-service, originator cannot re-add you.
 
-   - `chatThread.blockedHandle` or reuse `chats.blockedHandle` consistently; `chatThread.blockedBy`
-     (`@{handle} has blocked you`), `chatThread.blockedGeneric`, `chatThread.postUnavailable`,
-     `chatThread.blockUser` (`Block @{handle}`), `chatThread.blockTitle`, `chatThread.blockBody`
-     (`{handle}`), `chatThread.blockError`.
+   - `chatThread.closeChat`, `chatThread.reopenChat`, `chatThread.closeGroupTitle/Body`,
+     `chatThread.closeDirectTitle/Body`, `chatThread.closeError`, `chatThread.reopenError`.
 
-   - `group.block`, `group.blockTitle`, `group.blockBody` (`{handle}`), `group.blockConfirm`,
-     `group.blockError`.
+   - Composer closed copy: `chatThread.closedComposer` ("Chat closed"),
+     `chatThread.youClosedComposer` ("You closed this chat"), `chatThread.bothClosedComposer`
+     ("Both people must reopen this chat").
 
-   - Run `cd app && npm run i18n:validate` after adding both catalogs.
+   - Do not hardcode new UI copy (noHardcodedText test).
 
-### Phase 3A — Chats page: CTA, confirmations, and blocked rows
+### Phase 4A — ChatThread controls and states
 
-> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3B and Phase 3C.
+> Prerequisite: Phase 3 complete. ⟳ runs in parallel with Phase 4B.
+
+Edit `app/src/pages/ChatThread.tsx`:
+
+1. Derive state from detail: `isLeft = detail.my_status === 'left'`, composer disabled when
+   `sending || isLeft || detail.composer_blocked || detail.chat_closed`.
+
+2. Header actions:
+   - Group active owner: `Manage people` existing plus `Close chat` when `!chat_closed`,
+     `Reopen chat` when `chat_closed`. Close opens confirmation Sheet; confirm calls
+     `api.closeThread`; reopen immediate calls `api.reopenThread`; busy/error state; reload on
+     success.
+
+   - Group active non-owner: existing `Leave group` always (even closed); remove top-level
+     `navigate('/chats')` after leave — stay on thread and `await load()` so frozen left view
+     shows.
+
+   - Group left: no Leave/Manage; Rejoin action available in composer area.
+
+   - Direct: existing Add to group / Block actions plus `Close chat` whenever `!detail.you_closed`
+     (even if other closed), `Reopen chat` when `detail.you_closed`; close opens confirmation
+     Sheet, reopen immediate; reload after success.
+
+3. Composer area:
+   - If `detail.my_status === 'left'`: render no input/Send; render left notice + `Rejoin` button.
+     Rejoin calls `api.rejoinGroup(threadId)` immediately (no confirm); on success `await load()`
+     to restore full history; on error show generic rejoin error (never reveal block direction);
+     busy disable.
+
+   - Else input disabled per above; placeholder precedence:
+     - `detail.composer_blocked` -> existing blocked placeholder logic;
+
+     - else `detail.chat_closed`:
+       - direct with `you_closed && other_closed` -> bothClosed;
+
+       - direct with `you_closed` -> youClosed;
+
+       - else -> closedComposer;
+
+     - else existing placeholder.
+
+   - Send guard includes `detail.chat_closed || detail.my_status === 'left'`.
+
+4. Historical sender handles:
+   - Build sender lookup: active `detail.members.find(...)` first; if absent use
+     `detail.participant_handles[message.sender_id]`; render `@handle` (link via
+     `chatsUserPath(message.sender_id, handle)` when handle exists) instead of anonymous for
+     departed/removed senders. Keep blocked label for active blocked members.
+
+5. Confirmations:
+   - Reuse/add Sheets for Leave and Close with confirmation copy; confirm disabled while busy;
+     errors inline; success close sheet and reload. Reopen/Rejoin no confirm.
+
+   - Keep existing Manage people (`GroupSheet` only when active owner; server candidates control
+     add/remove).
+
+### Phase 4B — Chats list left/closed markers
+
+> Prerequisite: Phase 3 complete. ⟳ runs in parallel with Phase 4A.
 
 Edit `app/src/pages/Chats.tsx`:
 
-1. When `userFilter` is present, fetch `api.getMyBlocks()` (and refetch after block/unblock) to
-   compute whether viewer has an active outgoing block on `userFilter`. Store loading/error state
-   without blocking chat list.
+1. Render localized `chats.leftBadge` on `thread.my_status === 'left'` rows (and optionally
+   `chats.closedBadge` when active + `thread.chat_closed`), preserving click-to-open frozen left
+   thread.
 
-2. In the filtered banner (currently Clear filter button), add a second button next to Clear filter
-   when `userFilter && userFilter !== user?.id`: label `chats.block` or `chats.unblock` from state.
-   Clicking opens a confirmation `Sheet` with localized title/body (use `userHandle ?? fallback` in
-   copy). Confirm calls `api.blockUser(userFilter)` or `api.unblockUser(userFilter)`, disables
-   while busy, shows error banner on failure, reloads active block + `load()` on success, then
-   closes.
+2. Rely on server-filtered `get_my_threads` fields for frozen preview/last_at/unread and member
+   count; do not locally mutate left rows on realtime events (RLS prevents hidden post-leave
+   events; left threads have unread false from server).
 
-3. Render thread rows:
-   - If `thread.post_unavailable` is true, render localized `chats.postUnavailable` in place of the
-     post excerpt (do not show `post_excerpt`).
+3. Keep filtered-chats/block CTA behavior unchanged.
 
-   - For direct threads with `thread.other_blocked` and `thread.other_handle`, render handle text
-     as localized `chats.blockedHandle` (`@handle (blocked)`), retaining link to filtered chats.
+### Phase 5 — Tests and verification
 
-4. Confirm realtime `applyMessage` never leaks blocked group messages: rely on RLS, but after
-   block/unblock success call `load()` so existing rows refresh.
+> Prerequisite: Phase 1/2 for DB tests; Phase 4 for e2e.
 
-### Phase 3B — Chat thread + group management entry points
+1. **Update existing pgTAP tests:**
+   - `app/supabase/tests/014_group_chats.sql`: B leave now sets `left_reason='left'`; B can still
+     `get_thread` with `my_status='left'` (not forbidden) and thread appears in `get_my_threads`
+     frozen; B cannot send; owner still can. Update assertions accordingly while keeping owner
+     cannot leave/invalid member/closed-post-removal tests.
 
-> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3A and Phase 3C.
+   - `app/supabase/tests/018_soft_thread_participants.sql`: update for voluntary-left frozen +
+     rejoin behavior and removal reason; test both left and removed states distinct; remove
+     assertions that left row loses all reads/candidates.
 
-1. **Edit `app/src/pages/ChatThread.tsx`:**
-   - Post preview: if `detail.post_unavailable`, show `t('chatThread.postUnavailable')` instead of
-     `detail.post_excerpt`.
+2. **Add `app/supabase/tests/019_leave_close_chats.sql`** covering:
+   - leave sets `left_reason='left'`; RLS hides messages after `left_at` from leaver but shows
+     history <= left_at; leaver cannot insert; `get_thread` shows `my_status='left'`, snapshot
+     members, participant_handles; `get_my_threads` includes left thread with frozen preview,
+     unread false, chat_closed flag; owner active member count excludes; owner candidates omit left
+     user; sync/add_peer reject `member_left`; left user rejoin clears state/full history; rejoin
+     while blocked either direction raises `rejoin_blocked`; rejoin allowed while group closed/post
+     closed; leave idempotent.
 
-   - Direct header handle: if
-     `detail.kind === 'direct' && detail.outgoing_block_active && detail.other_handle`, render
-     `@handle (blocked)` via localized key; otherwise keep existing link/anonymous behavior.
+   - originator removal (`sync` deselect) sets `left_reason='removed'`; removed cannot get_thread,
+     list hidden, cannot self-rejoin; owner can re-add reviving same row (unless blocked).
 
-   - Group members: when rendering member list and message sender handles, if `member.blocked` and
-     `member.user_id !== user?.id`, append localized `(blocked)` suffix (reuse
-     `chats.blockedHandle` or chatThread key). Keep self unlabeled; links for other members remain.
+   - group close: owner sets `threads.closed_at`; owner and active members inserts fail RLS;
+     non-owner close/reopen forbidden; reads/list remain; leave/rejoin/member management still
+     allowed while closed; owner reopen clears `closed_at` and sends work again; close/reopen
+     idempotent; post close/expiry doesn't alter `closed_at`.
 
-   - Composer/input: disable input and Send button when `sending || detail.composer_blocked`. Set
-     input placeholder:
-     - if
-       `detail.composer_blocked && detail.incoming_blocker_handle && !detail.outgoing_block_active`
-       → `t('chatThread.blockedBy', { handle: detail.incoming_blocker_handle })`
+   - direct close: either member close blocks sends both under RLS;
+     `you_closed/other_closed/ chat_closed` fields; member can close while other already closed;
+     both closed requires both reopen; reopen only clears caller's flag; idempotent; block still
+     blocks after reopen.
 
-     - if `detail.composer_blocked` and no revealed blocker handle →
-       `t('chatThread.blockedGeneric')`
+   - push/unread suppression for left/removed as applicable; legacy backfill assertions where
+     possible.
 
-     - otherwise existing `t('chatThread.placeholder')`. Guard `send()` against
-       `detail.composer_blocked`; on send failure set error and refetch `getThread`/`getMessages`
-       so race-induced blocking shows disabled state.
+3. **Add e2e `app/e2e/leave-close.spec.ts`** covering UI:
+   - Group leave from active group: confirmation, stays on thread showing frozen history + left
+     badge in Chats, no composer, Rejoin button; rejoin restores active history/composer.
 
-   - Direct block action: in direct header when
-     `detail.other_user_id && detail.other_handle && !detail.outgoing_block_active`, show a ghost
-     button `t('chatThread.blockUser', { handle: other_handle })`. Add state for confirmation
-     `Sheet`; confirmation copy uses `chatThread.blockTitle/blockBody`; confirm calls
-     `api.blockUser(detail.other_user_id)`, busy/error state, close + `void load()` on success. Do
-     not show block action for anonymous unrevealed peer.
+   - Group originator close/reopen with confirmation/control visibility; non-owner can still
+     leave/rejoin while closed; closed composer copy.
 
-   - Keep Add to group hiding when `detail.can_add_to_group` false (server sets false for blocks).
+   - Direct close/reopen: A closes (confirmation) -> both read-only; B closes too -> both see
+     both-closed copy; A reopen alone stays read-only; B reopen restores composer; block behavior
+     still respected.
 
-   - `GroupSheet` `onSaved` continues to close and reload thread; pass/update as needed for block
-     refresh.
+   - Update `app/e2e/group-chat.spec.ts` final Bob leave expectations: group remains in Bob's Chats
+     with left badge/frozen content and Rejoin CTA instead of disappearing; verify Bob cannot see
+     later messages until rejoin.
 
-2. **Edit `app/src/components/GroupSheet.tsx`:**
-   - Extend `GroupCandidate` usage with `blocked_by_me`.
-
-   - For each candidate row where `in_group` is true, render a small `Block` button unless
-     `blocked_by_me` is true (then show `@handle (blocked)` text). Keep checkbox behavior; existing
-     blocked members remain listed/checked so Save does not silently drop them.
-
-   - Clicking Block opens an in-sheet confirmation view/panel (title/body/confirm/cancel using
-     `group.block*` copy) and, on confirm, calls `api.blockUser(candidate.user_id)` with busy/error
-     state. On success reload candidates (`api.getPostGroupCandidates`) and call `onSaved()` so
-     ChatThread reloads with updated labels/blocked state; on failure show error inside sheet.
-
-   - Non-originators never open this sheet (existing `detail.is_owner` guard in ChatThread), so no
-     group block action for them.
-
-### Phase 3C — Settings Blocked screen
-
-> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3A and Phase 3B.
-
-1. **Add `app/src/pages/Blocked.tsx`:**
-   - Load `api.getMyBlocks()` on mount; states loading (Splash), error banner with retry/close,
-     empty state, list.
-
-   - Header with back button to `/settings` and `blocked.title`.
-
-   - List each active block showing `@handle` and started time (localized date/time via
-     `RelativeTime` or `toLocaleString`), sorted as returned; each row has `blocked.unblock`
-     button.
-
-   - Unblock opens confirmation `Sheet` (`blocked.unblockTitle/Body` with handle); confirm button
-     disabled while busy; calls `api.unblockUser(target_id)`, on success closes and reloads list,
-     on failure shows error banner inside sheet.
-
-2. **Update `app/src/app/router.tsx`:** add protected AppLayout route
-   `{ path: '/settings/blocked', element: <Blocked /> }`.
-
-3. **Update `app/src/pages/Settings.tsx`:** add ghost button (e.g. near My posts/actions) labeled
-   `t('settings.blocked')` navigating to `/settings/blocked`.
-
-### Phase 4 — Tests and verification
-
-> Prerequisite: Phase 1 for DB tests; Phase 3A/B/C + Phase 2 complete for e2e. DB tests can start
-> after Phase 1 in parallel with app phases.
-
-1. **Add `app/supabase/tests/017_blocks.sql`** (pgTAP, `BEGIN; ... ROLLBACK;`, create extra users
-   as in `014_group_chats.sql`; use `SET LOCAL ROLE authenticated` + `request.jwt.claims` whenever
-   exercising RLS on direct table inserts/selects, and reset role for setup/assertions as needed).
-   Cover:
-   - unauthenticated block/unblock rejected; self-block rejected; table not accessible directly
-     (select/insert privileges revoked); `block_user` idempotent; `unblock_user` sets `ended_at`
-     and is idempotent; re-block inserts new active row; reverse block independent; `get_my_blocks`
-     only own outgoing rows, with handle/started_at.
-
-   - mutual post hide: seed author post + viewer-authored post, shortlist each; block hides both
-     from deck/interested/count for opposite user, retains swipe rows (assert count in swipes
-     unchanged), unblock restores visible shortlist/deck; blocked `swipe_post` / `start_chat` throw
-     `post_unavailable`.
-
-   - direct chat: existing thread/message; after block both participants' message inserts fail
-     under RLS; old messages remain selectable by both; `get_thread` fields show
-     outgoing/incoming/composer states; both-direction block states; `get_my_threads` direct row
-     shows `other_blocked` only to blocker and keeps post excerpt hidden when post belongs to
-     blocked author.
-
-   - group owner block: owner blocks member B; B message insert fails under RLS, owner/third member
-     inserts succeed; B sees only messages `<= started_at` via RLS and `get_thread` composer
-     blocked
-     - incoming handle; owner/third see member `blocked=true`; `get_my_threads` for B uses old
-       visible `last_body`/`last_at`, unread false for post-block messages, thread still listed,
-       post excerpt hidden (`post_unavailable=true`); `_unread_thread_count_for` excludes hidden
-       post-block messages; third-party originator groups unaffected by non-originator block;
-       owner's post-group member labels.
-
-   - group membership: blocked candidate omitted from `get_post_group_candidates`, existing blocked
-     member retained and saveable via `sync_post_group_members`; adding blocked pair via
-     `add_peer_to_post_group` / new sync throws `invalid_group_member`; `can_add_to_group` false.
-
-   - push trigger: with local vault push secrets seeded, blocked group target gets no queued
-     `net.http_request_queue` dispatch for post-block message, while visible member gets one;
-     direct blocked insert produces no dispatch.
-
-   - account delete cascades blocks (delete user via `delete_my_account` or auth delete; assert
-     block rows for that user removed).
-
-2. **Add `app/e2e/blocking.spec.ts`** covering end-to-end UI flows (use existing helpers
-   `createConfirmedUser`, `signIn`, `completeOnboarding`; create two/three browser contexts):
-   - Direct chat block: viewer messages author; author blocks from direct chat after confirmation;
-     author sees `@viewer (blocked)` + disabled composer; viewer reloads and sees history +
-     disabled composer placeholder `@author has blocked you`; both cannot send.
-
-   - Filtered Chats CTA + Settings Blocked screen: handle link opens filtered chats; Block CTA next
-     to Clear filter with confirmation toggles to Unblock; Settings → Blocked lists user with
-     Unblock confirmation; unblocking restores CTA/visibility; self filter hides CTA if tested.
-
-   - Post hiding: both users shortlist each other's posts pre-block; after block posts disappear
-     from Deck/Interested/count; after unblock Interested reappears for retained swipe.
-
-   - Group originator block: author creates post, viewer + third user message/start chats; author
-     creates group/manages members, blocks viewer with confirmation; owner/third see
-     `@viewer (blocked)`; viewer reload sees only messages up to block time and disabled
-     placeholder; third-party new message after block is not visible to viewer, owner/third can
-     still send; non-owner does not see group block controls.
-
-3. **Verification commands (run from repo root):**
+4. **Run verification commands:**
    - `make fmt-sql`
 
-   - `make check` (ESLint + pg_format check + typecheck + i18n validation + Vitest)
+   - `make db-seed && make db-test` (all pgTAP incl updated 014/018 + 019 + 017 blocks)
 
-   - `make db-start` if needed; `make db-seed && make db-test` (all pgTAP incl `017_blocks.sql`)
+   - `make check` (lint, SQL format, typecheck, i18n validation, unit/Hardcoded text)
 
-   - `make e2e` (all Playwright incl `blocking.spec.ts`; requires local stack/env)
+   - `make e2e` (all incl new spec + updated group-chat)
 
    - `make build`
 
-   - Fix any existing tests affected by new `get_thread`/`get_my_threads` fields or group sheet
-     changes.
-
 ## Testing Strategy
 
-- **pgTAP:** `app/supabase/tests/017_blocks.sql` as detailed above; covers schema, RPC permissions,
-  RLS message/select/insert enforcement, discovery filtering, thread list/detail fields,
-  unread/push suppression, group candidate/sync/add guards, reverse-block independence, unblock
-  restore, and account-deletion cascade. Run: `make db-seed && make db-test` (after local Supabase
-  is running and migration applied via reset/migration up).
+- **pgTAP (`app/supabase/tests/019_leave_close_chats.sql` + updates):** use temporary fixture
+  users/threads like `014`/`018`; switch claims and `SET LOCAL ROLE authenticated` for message RLS
+  checks; test leave/rejoin/close/reopen matrix, block composition, removed vs left, RLS write/read
+  denial and frozen cutoff, thread list/detail fields, owner add/sync guards, direct close flags,
+  idempotence, push/unread suppression. Commands: `make db-seed && make db-test`.
 
-- **Playwright e2e:** `app/e2e/blocking.spec.ts` covers real browser UI entry points, confirmation
-  sheets (block + unblock), blocked handle rendering, disabled composer/placeholders, frozen group
-  view, hide/restore post shortlists, and Settings Blocked screen. Run: `make e2e` or
-  `cd app && npx playwright test e2e/blocking.spec.ts` with local Supabase + `app/.env.local`
-  including service role key.
+- **Playwright (`app/e2e/leave-close.spec.ts` + `group-chat.spec.ts`):** multi-context browser
+  flows for group leave/rejoin, group close/reopen, direct close/reopen both-side states,
+  confirmation sheets, left badges/frozen view, composer copy. Command: `make e2e` or
+  `cd app && npx playwright test e2e/leave-close.spec.ts e2e/group-chat.spec.ts`.
 
-- **Existing suites:** Run full `make check` and `make e2e`; existing group-chat, chat-filters,
-  realtime-chat, push, settings, and delete-account tests must remain green. Any SQL function
-  replacement must keep prior return columns used by existing tests; new columns are additive.
-
-- **Unit/i18n:** `npm run i18n:validate`, `noHardcodedText.test.ts`, and Vitest suite must pass; no
-  new pure domain helper is required.
+- **Regression:** `make check` must pass including `noHardcodedText.test.ts`, i18n validation,
+  typecheck, lint/SQL format, unit tests; `017_blocks.sql` and all existing pgTAP/e2e must stay
+  green.
 
 ## Success Criteria
 
-- [ ] `0006_blocks.sql` applies on fresh reset and `blocks` has soft rows with one active row per
-      directed pair, cascade on account deletion, no direct client table access.
+- [ ] `0008`/`0009` apply cleanly after `0007`; schema has `threads.closed_at`,
+      `thread_participants.closed_at`, `left_reason`; legacy left rows backfilled `'removed'`.
 
-- [ ] `block_user`/`unblock_user`/`get_my_blocks` enforce auth, idempotency, independent reverse
-      blocks, and own-outgoing-only listing.
+- [ ] Voluntary group leave sets `left_reason='left'`, retains row, freezes leaver reads/list at
+      `left_at`, hides post-leave activity from messages/unread/push/realtime, and exposes Rejoin.
 
-- [ ] Active block mutually hides posts from deck/interested/count and post-targeted RPCs while
-      retaining swipes; unblock restores visibility.
+- [ ] Self-rejoin rejected while active block either direction with originator; otherwise restores
+      active membership and full history even if group closed/post closed; removed cannot
+      self-rejoin.
 
-- [ ] Direct threaded messaging is rejected for both parties under RLS; thread UI shows blocked
-      handle/placeholder/disabled composer; both-direction and incoming/outgoing fields work.
+- [ ] Originator candidates/sync/add_peer reject voluntary leavers; removed members remain
+      re-addable unless blocked; existing owner removal behavior preserved.
 
-- [ ] Group originator blocks mute target sends, filter target's message read/list/unread/push to
-      `<= started_at`, label member blocked for others, and leave non-originator groups unchanged.
+- [ ] Originator close/reopen blocks all group sends while closed including their own; membership
+      changes/leave/rejoin remain possible; post lifecycle does not affect closure.
 
-- [ ] Existing threads remain listed; blocked post references show "Post unavailable"; chat list
-      previews/unread/push/realtime do not leak hidden messages.
+- [ ] Direct per-member close flags: any flag read-only, own reopen only, both closed requires both
+      reopen, idempotent, blocks still authoritative.
 
-- [ ] Group candidate/add/sync flows omit/reject new blocked pairs while preserving existing
-      blocked memberships; non-blocked behavior unchanged.
+- [ ] Left/closed UI controls, confirmations, composer copy, left/closed badges, historical sender
+      handles, and localized copy all implemented and tested.
 
-- [ ] Entry points (direct chat, group management, handle-filtered Chats CTA, Settings Blocked
-      screen) work with confirmation for block and unblock; Settings/Blocked screen localized.
+- [ ] Updated/added pgTAP, unit/i18n checks, e2e, and build all pass.
 
 ## Gotchas
 
-- Latest SQL definitions live in later migrations (`0002`, `0004`, `0005`); copy latest body before
-  adding block checks, not the obsolete `0001` versions.
+- Existing `0007` already has `left_at`; only add `left_reason`/`closed_at` in `0008` and backfill
+  before adding the consistency check. Legacy soft-deleted rows must not become voluntary leavers.
 
-- Changing return shapes of `get_my_threads`, `get_thread`, or `get_post_group_candidates` requires
-  `DROP FUNCTION IF EXISTS` first, then recreate and reapply `REVOKE`/`GRANT`. Forgetting grants
-  breaks authenticated RPC access.
+- Do not use `_is_thread_member` for read access; it stays active-only for send/membership/public
+  mutations. Use `_can_read_thread` for thread visibility and update `_is_message_visible_to` for
+  left cutoff; removed users remain denied.
 
-- Do not grant `authenticated` execute on `_is_blocked_pair` or `_is_message_visible_to` (would
-  expose/probe blocks). Only grant `_can_read_message` and `_can_send_message` for RLS policies.
+- Left message visibility must apply both the voluntary `left_at` cutoff and active originator
+  block freeze cutoff (`min` of non-null cutoffs), and must exclude removed participants.
 
-- `now()` is transaction-start time; use `<= started_at` visibility so messages at block boundary
-  match design, and never filter direct history by `started_at`.
+- `_can_send_message` must reject closed direct threads if **any** participant has `closed_at`, and
+  closed group threads if `threads.closed_at` is set, after checking active membership; keep block
+  checks independent.
 
-- Group originator checks must use the `role = 'owner'` participant, not `created_by` or post
-  author alone; `sync_post_group_members` must allow existing blocked members in the submitted
-  target list while rejecting newly added blocked pairs.
+- `get_thread`/`get_my_threads` return signatures change: drop before recreate and reapply
+  revoke/grant; don't forget `participant_handles` and new fields in TypeScript types.
 
-- Group freeze hides **all** post-block messages from target, including third-party senders; do not
-  only filter messages authored by the target.
+- Frozen left thread list preview/last_at/unread must never include messages after `left_at` or
+  leak via realtime/push/unread; left thread `unread` forced false.
 
-- Reverse blocks are independent: `unblock_user` must only end caller's outgoing row; do not delete
-  active/history rows or touch reverse rows.
+- Owner removal vs voluntary leave: `sync` removal sets `left_reason='removed'` only for active
+  rows; don't overwrite voluntary left; sync/candidate/add must reject `left` but allow reviving
+  `removed`; revive paths must clear both `left_at` and `left_reason`.
 
-- Do not update `interested_count` or delete `swipes` when blocking; only filter read paths.
+- Direct close/reopen: Close action must remain available to a member whose own flag is unset even
+  when the other already closed; Reopen clears only caller's flag; never auto-reset close flags in
+  `start_chat` revival.
 
-- Direct chat block action depends on peer identity reveal; keep `other_handle` reveal privacy and
-  show generic blocked copy if blocker remains anonymous.
+- Group close/reopen is owner-only and idempotent; non-owner calls forbidden; closed state must not
+  block leave/rejoin/member management or post fallback behavior.
 
-- `post_unavailable` must null/override `post_excerpt` in both `get_thread` and `get_my_threads`;
-  UI must not render hidden post text from stale fields.
+- Historical sender handles: update ChatThread lookup to use `participant_handles` fallback; do not
+  render departed senders as anonymous.
 
-- Realtime `messages` insert delivery and push trigger must share the same visibility rule as RLS;
-  hidden group messages must not leak via Chats `applyMessage`, unread badges, or push payloads.
+- Rejoin block error must be generic (`rejoin_blocked`) without disclosing block direction; UI copy
+  must not leak it.
 
-- GroupSheet must keep existing blocked member checkboxes selected; omitting them would make Save
-  remove membership via `sync_post_group_members`.
+- Update existing 014/018/e2e group leave expectations; otherwise stale assertions will fail.
 
-- Use i18n keys for every new UI string in both `en.json` and `el.json`; no hardcoded text.
-
-- Run `make fmt-sql`; never hand-format SQL.
+- Run `make fmt-sql`; no hand-formatted SQL.
