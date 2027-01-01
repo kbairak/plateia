@@ -1,554 +1,572 @@
-# Plan: Moderation Console for Reported Posts
+# Plan: User Blocking
 
 ## Assumptions
 
-- **Lifetime vs open report counts.** `posts.report_count` stays the cumulative lifetime report
-  count (existing tests depend on it). Auto-hide threshold, the Open reports filter, Keep
-  eligibility, Needs review and open-report counts use reports in the post's current unresolved
-  `report_cycles` row. "Most reported" sort and the detail reason breakdown use lifetime reports.
+- **Blocked screen route:** add `/settings/blocked` inside the authenticated `AppLayout` in
+  `app/src/app/router.tsx`. Settings gets a button navigating there.
 
-- **Fresh cycles are lazy.** Keep and Remove resolve the current open cycle. Restore leaves old
-  cycles resolved. A new `report_cycles` row is created by the report-insert trigger only when the
-  next report arrives. This satisfies "fresh cycle / old reports do not reopen" without creating
-  empty cycles.
+- **Group originator identity:** use the group thread's `thread_participants.role = 'owner'`
+  participant as the post originator for all group block checks, display labels, and RLS. This
+  matches existing group creation and survives post deletion.
 
-- **Moderator actor privacy.** `posts` stores only `moderator_removed_at` (needed for author My
-  posts label). The acting moderator is stored only in the private `moderation_audit_events` row,
-  because authors can directly select their own `posts` rows. No `moderator_removed_by` column is
-  added to `posts`.
+- **Direct-chat identity privacy:** existing direct-thread handle reveal stays intact. The direct
+  block action is shown only when the peer is already revealed (`other_user_id`/`other_handle`
+  non-null). If an incoming direct block exists while the blocker's handle is still anonymous,
+  return `incoming_blocker_handle = NULL` and render generic blocked placeholder copy
+  (`chatThread.blockedGeneric`).
 
-- **Restore and lifecycle.** Restore clears moderator removal only. Lifecycle stays independent:
-  restoring an unexpired `closed` post leaves it `closed`; an unexpired `open` post becomes
-  publicly visible. Expired posts (status `expired` or `expires_at <= now()`) cannot be restored.
+- **Direct both-direction display precedence:** if the viewer has an outgoing active block, render
+  `@other (blocked)` and disable composer. If the viewer has no outgoing block but has incoming
+  block, keep normal handle and show incoming placeholder. Composer placeholder uses
+  `incoming_blocker_handle` only when `outgoing_block_active` is false; otherwise keep normal
+  composer placeholder while disabled.
 
-- **Moderation state precedence.** `removed` if `moderator_removed_at IS NOT NULL`; otherwise
-  `auto_hidden` if `hidden_at IS NOT NULL`; otherwise `visible`. Remove clears `hidden_at` so
-  restoring cannot resurrect an old report auto-hide.
+- **New RPC/field names:** `block_user(p_target_id uuid)`, `unblock_user(p_target_id uuid)`,
+  `get_my_blocks()` returning `target_id`, `handle`, `started_at`; additional thread fields named
+  as specified below. Keep existing RPC names and existing fields intact.
 
-- **Pagination mechanism.** Server pagination is keyset cursor pagination with a `Load more`
-  control, matching `get_deck`/`get_interested`, not numbered pages.
+- **Generic blocked-post error:** blocked post interactions raise `post_unavailable` (`P0001`), the
+  same as closed/expired/missing posts, to avoid exposing block state through RPC errors.
 
-- **Preset + filters.** The Needs review preset forces open-report filtering and urgency ordering;
-  moderation state, lifecycle and search still combine with it. Open-reports toggle and sort are
-  disabled while the preset is active. Clearing the preset sends no preset and uses the explicit
-  filters/sort.
+- **Filtered Chats block CTA:** use the existing `user`/`handle` query params. Hide the CTA when
+  `userFilter` is absent or equals the signed-in user's id.
 
-- **Restore audit cycle.** Remove and Keep audit rows include the affected cycle id when present.
-  Restore audit rows use `NULL` cycle id.
+- **No live notification to target:** blocking does not publish blocks or push to the target.
+  Target UIs pick up new restrictions on next fetch/load or after a failed send refresh.
 
-- **No moderator-management UI.** The first moderator row is inserted manually in SQL as designed;
-  E2E local helper may insert one with the service-role client.
+- **Out of scope preserved:** `leave_group` and existing leave behavior are not changed.
 
 ## Codebase Context
 
-- Database schema and RPCs live in `app/supabase/migrations/0001_init.sql` (consolidated final
-  state) plus additive migrations `0002`–`0007`. **Never edit applied migrations.** Add
-  `app/supabase/migrations/0008_moderation.sql` and format it with `make fmt-sql`; do not
-  hand-format SQL.
+- **Migrations are consolidated/latest-wins:** do not edit earlier migrations. Add
+  `app/supabase/migrations/0006_blocks.sql`. Copy the latest versions of functions being replaced:
+  - `get_deck`, `swipe_post` from `0001_init.sql`
 
-- Existing RPC pattern: `SECURITY DEFINER`, pinned `SET search_path = public, extensions, pg_temp`,
-  `auth.uid()` checks, `REVOKE ALL ... FROM public, anon`, `GRANT EXECUTE ... TO authenticated`.
-  Return-type changes require `DROP FUNCTION` then `CREATE FUNCTION` plus re-grant
-  (`0007_profile_locale.sql` is the example).
+  - `get_interested`, `count_my_interested`, `start_chat`, `get_post_group_candidates`,
+    `sync_post_group_members`, `_unread_thread_count_for`, `tg_notify_message_push` from
+    `0002_group_chats.sql`
 
-- Existing visibility checks use `status = 'open'`, `expires_at > now()`, `hidden_at IS NULL`.
-  These must additionally exclude `moderator_removed_at IS NOT NULL` where public discovery/new
-  interactions are blocked. Report auto-hide remains `hidden_at`; do not overload it for moderator
-  removal.
+  - `get_my_threads` from `0005_group_in_chats.sql`
 
-- Client RPC wrapper is `app/src/lib/api.ts` (`rpc`, `ApiError`, `toPage`, `PAGE_SIZE`). Types are
-  in `app/src/lib/types.ts`; pure reusable UI logic lives in `app/src/lib/domain/*`.
+  - `get_thread`, `add_peer_to_post_group` from `0004_add_to_group.sql`
 
-- Routing is in `app/src/app/router.tsx`; the protected `Outlet` can render a standalone route
-  sibling to `AppLayout`. `NotFound` (`app/src/pages/NotFound.tsx`) is the 404 experience to reuse.
+- **SQL conventions:** `SECURITY DEFINER`, pinned `SET search_path = public, extensions, pg_temp`,
+  `auth.uid()` checks, explicit `REVOKE ... FROM public, anon` +
+  `GRANT EXECUTE ... TO authenticated` for RPCs. Internal helpers must be revoked from
+  `authenticated`. Tables added after baseline need explicit
+  `REVOKE ALL ... FROM public, anon, authenticated`.
 
-- UI copy must be in `app/src/i18n/locales/en.json` and `el.json` and read through `t(...)`;
-  `app/src/lib/i18n/noHardcodedText.test.ts` scans `pages/` and `components/`. Tests use Vitest
-  (jsdom tests opt in via `// @vitest-environment jsdom`), pgTAP in `app/supabase/tests/`, and
-  Playwright in `app/e2e/`.
+- **RLS helpers called from policies must be executable by `authenticated`:** `_is_thread_member`
+  is granted to authenticated because policies call it. Keep internal `_is_blocked_pair` revoked;
+  expose only user-scoped policy helpers `_can_read_message` / `_can_send_message` to
+  authenticated.
 
-- Existing pgTAP tests insert directly into `public.reports` (for example `003_chat_safety.sql`)
-  without `cycle_id`; the new report trigger must assign a cycle automatically so those tests keep
-  passing.
+- **Messages use direct client inserts/selects:** `app/src/lib/api.ts` uses
+  `supabase.from('messages')`. Enforcement must be in RLS on `public.messages`; UI disabling alone
+  is insufficient.
+
+- **Group chat model:** one optional group per post; post author is `thread_participants` owner.
+  Direct and group threads share `thread_participants`, `messages`, realtime, unread, and push.
+
+- **App patterns:** Settings/Blocked use `Sheet` for confirmations with busy/error state (see
+  `Settings.tsx` delete-account sheet and `ChatThread.tsx` leave-group sheet). All UI copy uses
+  i18n keys in `app/src/i18n/locales/en.json` and `el.json`; `noHardcodedText.test.ts` must pass.
+
+- **Tests/formatting:** pgTAP tests live in `app/supabase/tests` and rely on seeded users `111...`
+  author / `222...` viewer. Playwright e2e uses local Supabase helpers. SQL must pass
+  `make fmt-sql` / `make lint-sql`.
 
 ## Phases
 
-### Phase 1 — Database schema, report-cycle engine, moderation RPCs, surface guards
+### Phase 1 — Database foundation + enforcement
 
 > Prerequisite: none
 
-Create one additive migration `app/supabase/migrations/0008_moderation.sql` (and format with
-`make fmt-sql`). Do not modify `0001`–`0007`.
+Create `app/supabase/migrations/0006_blocks.sql`.
 
-1. **Add private moderation tables** (RLS enabled, **no RLS policies**, explicit
-   `REVOKE ALL ON TABLE ... FROM public, anon, authenticated`):
-   - `public.moderators(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now())`.
+1. **Create `public.blocks` table.**
+   - Columns: `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`,
+     `performer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`,
+     `target_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`,
+     `started_at timestamptz NOT NULL DEFAULT now()`, `ended_at timestamptz`.
 
-   - `public.report_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), post_id uuid NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE, opened_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, resolution text CHECK (resolution IN ('kept','removed')), resolved_by uuid REFERENCES auth.users(id) ON DELETE SET NULL, CONSTRAINT report_cycles_resolution_pair CHECK ((resolved_at IS NULL) = (resolution IS NULL)))`.
-     Add
-     `CREATE UNIQUE INDEX report_cycles_one_open_per_post ON public.report_cycles(post_id) WHERE resolved_at IS NULL;`
-     and `CREATE INDEX report_cycles_post_idx ON public.report_cycles(post_id, opened_at DESC);`.
+   - Constraints: `CHECK (performer_id <> target_id)`,
+     `CHECK (ended_at IS NULL OR ended_at >= started_at)`.
 
-   - `public.moderation_audit_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL, post_id uuid NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE, action text NOT NULL CHECK (action IN ('keep','remove','restore')), cycle_id uuid REFERENCES public.report_cycles(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now())`.
-     Add index on `(post_id, created_at)`. No UPDATE/DELETE RPCs; private table is append-only from
-     the app.
+   - Partial unique index for one active row per directed pair:
+     `CREATE UNIQUE INDEX blocks_one_active_per_pair ON public.blocks (performer_id, target_id) WHERE ended_at IS NULL;`
 
-   - Grant service-role use only if needed for local E2E helper; never grant these tables to
-     `authenticated`/`anon`.
+   - Add partial indexes `blocks_active_performer_idx` on `(performer_id) WHERE ended_at IS NULL`
+     and `blocks_active_target_idx` on `(target_id) WHERE ended_at IS NULL`.
 
-2. **Add post/report state columns and backfill cycles**:
-   - `ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS moderator_removed_at timestamptz;` plus a
-     partial index
-     `posts_moderator_removed_idx ON public.posts(moderator_removed_at) WHERE moderator_removed_at IS NOT NULL`
-     if useful.
+   - `ALTER TABLE public.blocks ENABLE ROW LEVEL SECURITY;`
+     `REVOKE ALL ON TABLE public.blocks FROM public, anon, authenticated;`
 
-   - `ALTER TABLE public.reports ADD COLUMN IF NOT EXISTS cycle_id uuid REFERENCES public.report_cycles(id) ON DELETE CASCADE;`
+2. **Add internal + policy helper functions** (all `SECURITY DEFINER`, pinned search_path):
+   - `public._is_blocked_pair(p_a uuid, p_b uuid) RETURNS boolean STABLE` — true when an active
+     block exists in either direction between `p_a` and `p_b`. Revoke from public, anon,
+     authenticated (server-only).
 
-   - Backfill exactly once:
-     `INSERT INTO public.report_cycles(post_id, opened_at) SELECT post_id, min(created_at) FROM public.reports GROUP BY post_id ON CONFLICT DO NOTHING;`
-     then
-     `UPDATE public.reports r SET cycle_id = c.id FROM public.report_cycles c WHERE c.post_id = r.post_id AND r.cycle_id IS NULL;`
-     then `ALTER TABLE public.reports ALTER COLUMN cycle_id SET NOT NULL;`.
+   - `public._is_message_visible_to(p_user uuid, p_thread_id uuid, p_created_at timestamptz) RETURNS boolean`
+     — server-only. True when `p_user` is a thread participant AND either thread is not a group or
+     no active block from the thread owner (`role='owner'`) to `p_user` has
+     `started_at < p_created_at` (allow messages with `created_at <= started_at`; hide strictly
+     after). Direct threads always return membership-only visibility for existing history. Revoke
+     from public, anon, authenticated.
 
-   - Preserve existing `reports` unique constraint `(reporter_id, post_id)` unchanged. Preserve
-     existing `posts.hidden_at` values so existing auto-hidden posts stay hidden/reviewable.
+   - `public._can_read_message(p_thread_id uuid, p_created_at timestamptz) RETURNS boolean` — grant
+     execute to authenticated. Wraps
+     `_is_message_visible_to(auth.uid(), p_thread_id, p_created_at)`.
 
-3. **Replace report triggers** in the same migration:
-   - Add `public.tg_report_assign_cycle()` as `SECURITY DEFINER`, pinned search path. Before
-     insert: lock the post row (`SELECT 1 FROM public.posts WHERE id = NEW.post_id FOR UPDATE`),
-     and if `NEW.cycle_id IS NULL`, find the latest `report_cycles` row for `NEW.post_id` with
-     `resolved_at IS NULL`; if none, insert `(post_id, opened_at = now())` returning id. Set
-     `NEW.cycle_id`. This lock serializes reports per post and makes direct inserts in existing
-     pgTAP tests work without specifying a cycle.
+   - `public._can_send_message(p_thread_id uuid) RETURNS boolean` — grant execute to authenticated.
+     True only if `auth.uid()` is a thread member and:
+     - direct thread: no active block exists either direction between caller and any other
+       participant;
 
-   - Replace `public.tg_report_count()` (AFTER INSERT on `public.reports`): count reports for
-     `NEW.post_id` where `cycle_id = NEW.cycle_id` into a local `v_open_count`; update
-     `posts SET report_count = report_count + 1, hidden_at = CASE WHEN v_open_count >= 3 AND moderator_removed_at IS NULL THEN COALESCE(hidden_at, now()) ELSE hidden_at END WHERE id = NEW.post_id`.
-     Do not reset cumulative `report_count`.
+     - group thread: no active block exists with `performer_id = thread owner` and
+       `target_id = auth.uid()`.
 
-   - Drop the old `reports_count` trigger and recreate: `reports_assign_cycle` BEFORE INSERT
-     `FOR EACH ROW EXECUTE FUNCTION public.tg_report_assign_cycle();` `reports_count` AFTER INSERT
-     `FOR EACH ROW EXECUTE FUNCTION public.tg_report_count();`
+3. **Add block RPCs:**
+   - `public.block_user(p_target_id uuid) RETURNS void`: require auth; reject
+     null/self/non-existent target with `invalid_target` (`22023`); insert active row idempotently
+     using `ON CONFLICT (performer_id, target_id) WHERE ended_at IS NULL DO NOTHING`. Do not touch
+     reverse block rows, swipes, participants, messages, or posts.
 
-   - Revoke execute on trigger functions from `public, anon, authenticated`.
+   - `public.unblock_user(p_target_id uuid) RETURNS void`: require auth; reject null target with
+     `invalid_target`;
+     `UPDATE blocks SET ended_at = now() WHERE performer_id = auth.uid() AND target_id = p_target_id AND ended_at IS NULL;`
+     no-op when none.
 
-4. **Add access helper and moderation RPCs**:
-   - Internal `public._require_moderator() RETURNS uuid`: raise `not_authenticated` (`28000`) if
-     `auth.uid() IS NULL`; raise `not_moderator` (`42501`) if no `public.moderators` row for
-     caller; return uid. Revoke execute from public/anon/authenticated.
+   - `public.get_my_blocks() RETURNS TABLE(target_id uuid, handle text, started_at timestamptz)`:
+     active rows where `performer_id = auth.uid()`, joined to `profiles`, ordered by
+     `started_at DESC, handle, target_id`. Never return reverse rows.
 
-   - `public.get_moderation_access() RETURNS boolean` (`SECURITY DEFINER`, stable, pinned path):
-     returns whether `auth.uid()` is in `public.moderators`; returns false when unauthenticated
-     instead of raising. Revoke public/anon, grant authenticated.
+   - Apply explicit `REVOKE ALL ... FROM public, anon` and `GRANT EXECUTE ... TO authenticated`.
 
-   - `public.get_moderation_posts(p_preset text DEFAULT NULL, p_moderation_state text DEFAULT NULL, p_lifecycle text DEFAULT NULL, p_open_reports boolean DEFAULT NULL, p_search text DEFAULT NULL, p_sort text DEFAULT NULL, p_limit integer DEFAULT NULL, p_cursor text DEFAULT NULL)`
-     returning
-     `TABLE(post_id uuid, post_text text, author_handle text, area_label text, is_remote boolean, lang text, nsfw boolean, status public.post_status, moderation_state text, report_count integer, open_report_count integer, oldest_open_report_at timestamptz, created_at timestamptz, expires_at timestamptz, updated_at timestamptz, hidden_at timestamptz, moderator_removed_at timestamptz, row_cursor text)`.
-     - Call `_require_moderator()` first. Validate optional enum params; null/empty means any.
-       Allowed: `p_preset = 'needs_review'`,
-       `p_moderation_state IN ('visible','auto_hidden','removed')`,
-       `p_lifecycle IN ('open','closed','expired')`,
-       `p_sort IN ('newest','oldest','most_reported')` (default `newest`); invalid values raise
-       `invalid_filter` (`22023`). Clamp `p_limit` 1..100, default 20.
+4. **Replace message RLS policies on `public.messages`:**
+   - `DROP POLICY IF EXISTS messages_select_member` then create
+     `FOR SELECT USING (public._can_read_message(thread_id, created_at))`.
 
-     - Join `posts p LEFT JOIN profiles au ON au.id = p.author_id`; compute `open_report_count` and
-       `oldest_open_report_at` from reports in the post's current unresolved cycle
-       (`report_cycles.resolved_at IS NULL`), and moderation state with removed > auto_hidden >
-       visible precedence. Never select location columns.
+   - `DROP POLICY IF EXISTS messages_insert_member` then create
+     `FOR INSERT WITH CHECK (sender_id = auth.uid() AND public._can_send_message(thread_id))`.
 
-     - Apply filters independently: moderation state; lifecycle/status; `p_open_reports = true`
-       requires `open_report_count > 0`; trimmed non-empty search matches case-insensitive
-       substring of post text, author handle, or `p.id::text` via
-       `position(lower(q) in lower(...)) > 0` (avoids wildcard escaping); preset also requires open
-       reports.
+   - Leave table grants (`GRANT INSERT ON messages TO authenticated`, select grant from baseline)
+     unchanged.
 
-     - Ordering/keyset cursor, all ascending tuples like `get_deck`
-       (`string_to_array(p_cursor,'|')`): Needs review preset key
-       `(CASE WHEN hidden_at IS NOT NULL THEN 0 ELSE 1 END, extract(epoch from oldest_open_report_at), post_id)`;
-       `newest` key `(-extract(epoch from created_at), post_id)`; `oldest` key
-       `(extract(epoch from created_at), post_id)`; `most_reported` key
-       `(-report_count, -extract(epoch from created_at), post_id)`. Emit
-       `row_cursor = format(...)`. Ignore `p_sort` when preset is active.
+5. **Add mutual post filtering/guards:**
+   - `get_deck`: add `AND NOT public._is_blocked_pair(v_uid, p.author_id)` to `WHERE`. Keep return
+     shape/cursor unchanged.
 
-   - `public.get_moderation_post(p_post_id uuid)` returning the same row columns as the list
-     (without `row_cursor`) plus `report_reason_counts jsonb`; check `_require_moderator()`.
-     Aggregate lifetime reports grouped by `reason` into `[{"reason": ..., "count": ...}]` ordered
-     by count desc then reason; never return `reporter_id`, emails, coordinates or moderator actor.
-     Return zero rows if post missing.
+   - `swipe_post`: after post/status checks, if `_is_blocked_pair(v_uid, v_post.author_id)` raise
+     `post_unavailable` (`P0001`). Do not delete existing swipes.
 
-   - `public.moderate_post(p_post_id uuid, p_action text, p_expected_updated_at timestamptz) RETURNS void`:
-     check `_require_moderator()` first. Require `p_action IN ('keep','remove','restore')` else
-     `invalid_state`. `SELECT ... FROM posts WHERE id = p_post_id FOR UPDATE`; missing ->
-     `post_not_found` (`P0002`). Compare `v_post.updated_at IS DISTINCT FROM p_expected_updated_at`
-     (or null expected) -> raise `stale_state`. Then branch:
-     - `remove`: reject if already `moderator_removed_at IS NOT NULL` (`invalid_state`). Lock
-       unresolved `report_cycles` row if any; if present update
-       `resolved_at = now(), resolution = 'removed', resolved_by = v_uid`. Update post
-       `moderator_removed_at = now(), hidden_at = NULL`. Insert audit
-       `(v_uid, p_post_id, 'remove', v_cycle_id)`.
+   - `get_interested`: add `AND NOT public._is_blocked_pair(v_uid, p.author_id)` to `WHERE`. Keep
+     latest 0002 direct-thread lookup logic.
 
-     - `keep`: reject if `moderator_removed_at IS NOT NULL` (`invalid_state`). Lock unresolved
-       cycle and require it has at least one report, else `invalid_state`. Update cycle
-       `resolved_at = now(), resolution = 'kept', resolved_by = v_uid`. Update post
-       `hidden_at = NULL` (lifecycle untouched). Insert audit
-       `(v_uid, p_post_id, 'keep', v_cycle_id)`.
+   - `count_my_interested`: use latest 0002 body and add
+     `AND NOT public._is_blocked_pair(auth.uid(), p.author_id)`.
 
-     - `restore`: require `moderator_removed_at IS NOT NULL` and `status <> 'expired'` and
-       `expires_at > now()`, else `invalid_state`. Update post
-       `moderator_removed_at = NULL, hidden_at = NULL`. Insert audit
-       `(v_uid, p_post_id, 'restore', NULL)`.
+   - `start_chat`: use latest 0002 body; after post/status/own checks, if
+     `_is_blocked_pair(v_uid, v_post.author_id)` raise `post_unavailable` (`P0001`).
 
-     - All cycle/post updates and the audit insert are in this one function transaction so a failed
-       audit insert rolls back state. Rely on `posts_set_updated_at` trigger to bump `updated_at`;
-       next action sees new `updated_at`.
+6. **Replace `get_my_threads`** (drop existing `(integer,text,text,uuid,uuid)` overload first, then
+   create with appended fields):
+   `RETURNS TABLE(thread_id uuid, post_id uuid, post_excerpt text, other_handle text, other_user_id uuid, last_body text, last_at timestamptz, kind text, member_count integer, unread boolean, my_role text, post_unavailable boolean, other_blocked boolean, row_cursor text)`.
+   - Keep existing membership/filter/pagination behavior.
 
-   - Explicitly `REVOKE ALL ON FUNCTION ... FROM public, anon` and
-     `GRANT EXECUTE ... TO authenticated` for `get_moderation_access`, `get_moderation_posts`,
-     `get_moderation_post`, `moderate_post`.
+   - For group threads, compute viewer's frozen cutoff: active block where `performer_id` is group
+     owner and `target_id = v_uid`; use its `started_at`, else infinity.
 
-5. **Update existing database behavior** in the same migration with `CREATE OR REPLACE` (preserve
-   signatures/grants):
-   - `get_deck`: add `AND p.moderator_removed_at IS NULL` to WHERE.
+   - Compute `last_msg_at`, `last_body`, and `unread` from only messages visible to viewer (for
+     frozen group target, `created_at <= started_at`); use visible latest for `last_at`/sort
+     cursor.
 
-   - `get_interested` and `count_my_interested`: add `AND p.moderator_removed_at IS NULL`.
+   - Post excerpt: resolve post author; if post exists and `_is_blocked_pair(v_uid, author_id)`,
+     return `post_excerpt = NULL` and `post_unavailable = TRUE`; otherwise existing excerpt and
+     `FALSE`.
 
-   - `swipe_post` and `start_chat`: include `v_post.moderator_removed_at IS NOT NULL` in their
-     unavailable/post_unavailable condition.
+   - `other_blocked`: for direct threads true when active block
+     `performer_id = v_uid AND target_id = other_id` (outgoing only). False for
+     group/incoming-only.
 
-   - `report_post`: if target post has `moderator_removed_at IS NOT NULL`, raise `post_unavailable`
-     (`P0001`); otherwise keep existing behavior/rate limit/conflict semantics.
+   - Keep existing `other_handle`/`other_user_id` reveal rule unchanged.
 
-   - Drop/recreate RLS policy `messages_insert_member` on `public.messages`: keep existing
-     sender/participant/block checks and add
-     `AND NOT EXISTS (SELECT 1 FROM public.posts p WHERE p.id = t.post_id AND p.moderator_removed_at IS NOT NULL)`
-     inside the thread-participant `EXISTS`.
+   - Reapply revoke/grant.
 
-   - `get_thread`: return type changes, so `DROP FUNCTION IF EXISTS public.get_thread(uuid);` then
-     create with columns
-     `thread_id, post_id, post_excerpt, other_handle, blocked, post_removed boolean`;
-     `post_removed` is
-     `EXISTS (SELECT 1 FROM public.posts p WHERE p.id = t.post_id AND p.moderator_removed_at IS NOT NULL)`.
-     Re-grant authenticated only. Do not alter `get_my_threads`; removed threads remain
-     listed/readable through it.
+7. **Replace `get_thread`** (drop existing `(uuid)` overload first, then create):
+   `RETURNS TABLE(thread_id uuid, post_id uuid, post_excerpt text, other_handle text, other_user_id uuid, kind text, member_count integer, members jsonb, is_owner boolean, can_add_to_group boolean, post_unavailable boolean, composer_blocked boolean, outgoing_block_active boolean, incoming_blocker_handle text)`.
+   - `post_unavailable`/`post_excerpt`: same blocked post-author check as `get_my_threads`; return
+     NULL excerpt when unavailable.
 
-### Phase 2A — Client contracts, API, pure moderation domain logic
+   - Existing direct `other_handle`/`other_user_id` reveal logic unchanged.
+
+   - Group `members` jsonb: keep existing objects and add `'blocked', boolean` where true iff
+     active block from group owner to that member. For direct return `'[]'::jsonb`.
+
+   - `composer_blocked`: direct = active block either direction between viewer and other; group =
+     active block from group owner to viewer.
+
+   - `outgoing_block_active`: direct = active block viewer -> other; false for group.
+
+   - `incoming_blocker_handle`: direct = other's handle when active block other -> viewer AND
+     other_handle is revealed (null otherwise); group = owner handle when active block owner ->
+     viewer, else null.
+
+   - `can_add_to_group`: current 0004 condition plus
+     `AND NOT public._is_blocked_pair(v_uid, v_other)`.
+
+   - Reapply revoke/grant.
+
+8. **Update unread count helper:** replace `_unread_thread_count_for(p_user uuid)` with latest 0002
+   shape plus visibility filter: for group threads where owner has active block on `p_user`, count
+   only messages `created_at <= started_at`; direct threads unchanged. Keep `count_unread_threads`
+   wrapper and internal revoke.
+
+9. **Update push trigger:** replace `tg_notify_message_push()` from 0002. In the participant loop,
+   skip any recipient where
+   `NOT public._is_message_visible_to(v_recipient, NEW.thread_id, NEW.created_at)`. Keep
+   payload/unread count and fire-and-forget behavior; direct insert is already blocked by RLS.
+   Reapply internal revoke.
+
+10. **Update group add/candidate RPCs:**
+    - `get_post_group_candidates` (drop/recreate because return shape changes): add
+      `blocked_by_me boolean` to output (active block viewer -> candidate). Candidate WHERE keeps
+      existing members (`in_group = TRUE`) even if blocked; omits blocked non-members
+      (`_is_blocked_pair(v_uid, candidate)`). Reapply grants.
+
+    - `sync_post_group_members`: determine existing group and existing member ids before
+      validation. Reject with `invalid_group_member` (`22023`) any requested target that is not
+      already a member and has an active block either direction with `v_uid`. Existing blocked
+      members already in the group remain allowed in `p_user_ids` so group-save does not silently
+      drop them. Preserve normal delete/insert behavior for explicitly omitted existing members.
+
+    - `add_peer_to_post_group`: after resolving `v_peer`, reject with `invalid_group_member`
+      (`22023`) if `_is_blocked_pair(v_uid, v_peer)`.
+
+    - `ensure_post_group` unchanged.
+
+11. **Privileges + formatting:** ensure every new/updated function has correct revoke/grant and
+    search_path. Run `make fmt-sql` so all SQL uses `pg_format` formatting.
+
+### Phase 2 — App API/types + shared copy
 
 > Prerequisite: Phase 1 complete
 
-1. Update `app/src/lib/types.ts`:
-   - Add `ModerationState = 'visible' | 'auto_hidden' | 'removed'`,
-     `ModerationLifecycle = PostStatus`, `ModerationSort = 'newest' | 'oldest' | 'most_reported'`.
+1. **Update `app/src/lib/types.ts`:**
+   - Add `ActiveBlock { target_id: string; handle: string; started_at: string }`.
 
-   - Add `ModerationListRow` matching `get_moderation_posts` return fields, and
-     `ModerationPostDetail = ModerationListRow & { report_reason_counts: Array<{ reason: string; count: number }> }`.
+   - `ThreadMember`: add `blocked: boolean`.
 
-   - Add `post_removed: boolean` to `ThreadDetail`; add `moderator_removed_at: string | null` to
-     `MyPost`.
+   - `ThreadSummary`: add `post_unavailable: boolean; other_blocked: boolean;`.
 
-2. Update `app/src/lib/api.ts`:
-   - Add `api.getModerationAccess(): Promise<boolean>` -> `rpc<boolean>('get_moderation_access')`.
+   - `ThreadDetail`: add
+     `post_unavailable: boolean; composer_blocked: boolean; outgoing_block_active: boolean; incoming_blocker_handle: string | null;`.
 
-   - Add `api.getModerationPosts(params)` using `rpc` and existing `toPage`/`PAGE_SIZE`; map
-     camel-case filter fields to `p_*` args, return `Page<ModerationListRow>`. Include `limit` and
-     `cursor`.
+   - `GroupCandidate`: add `blocked_by_me: boolean;`.
 
-   - Add `api.getModerationPost(postId): Promise<ModerationPostDetail | null>` using `firstRow`.
+2. **Update `app/src/lib/api.ts`:**
+   - Add `blockUser: (targetId: string) => rpc<void>('block_user', { p_target_id: targetId })` and
+     `unblockUser` similarly; after success dispatch `notifyInterestedChanged()` and
+     `notifyChatsChanged()` so nav badges/lists refresh.
 
-   - Add `api.moderatePost(postId, action: 'keep'|'remove'|'restore', expectedUpdatedAt: string)`
-     -> `rpc<void>('moderate_post', { p_post_id, p_action, p_expected_updated_at })`.
+   - Add `getMyBlocks: () => rpc<ActiveBlock[]>('get_my_blocks')`.
 
-   - Change `getMyPosts` select string to include `moderator_removed_at`.
+   - Existing `getThread`, `getMyThreads`, `getPostGroupCandidates` pass through new fields without
+     signature changes.
 
-   - Add exported helper `isModerationDenied(error: unknown): boolean` checking `ApiError`
-     message/code contains `not_moderator`.
+3. **Add i18n keys to `app/src/i18n/locales/en.json` and `el.json`** (use natural Greek
+   translations; no hardcoded UI strings):
+   - `settings.blocked` — Settings button label.
 
-3. Create `app/src/lib/domain/moderation.ts` with pure, unit-testable logic:
-   - `ModerationFilters` interface and `DEFAULT_MODERATION_FILTERS` (`preset: true`,
-     moderationState `'any'`, lifecycle `'any'`, openReportsOnly `false`, search `''`, sort
-     `'newest'`).
+   - `blocked.title`, `blocked.back`, `blocked.loading`, `blocked.errorLoad`, `blocked.empty`,
+     `blocked.unblock`, `blocked.unblockTitle`, `blocked.unblockBody` (with `{handle}`),
+     `blocked.unblockError`.
 
-   - `toModerationRpcParams(filters)` returning server args: preset `'needs_review' | null`, null
-     for "any" values, trimmed search or null; when preset active omit/ignore sort/openReports.
+   - `chats.postUnavailable`, `chats.blockedHandle` (`@{handle} (blocked)`), `chats.block`,
+     `chats.unblock`, `chats.blockTitle`, `chats.blockBody` (`{handle}`), `chats.unblockTitle`,
+     `chats.unblockBody` (`{handle}`), `chats.blockError`, `chats.unblockError`.
 
-   - `moderationFilterKey(filters)` for cursor/request race protection.
+   - `chatThread.blockedHandle` or reuse `chats.blockedHandle` consistently; `chatThread.blockedBy`
+     (`@{handle} has blocked you`), `chatThread.blockedGeneric`, `chatThread.postUnavailable`,
+     `chatThread.blockUser` (`Block @{handle}`), `chatThread.blockTitle`, `chatThread.blockBody`
+     (`{handle}`), `chatThread.blockError`.
 
-   - `moderationActionAvailability(post, nowMs)` returning `{ remove, keep, restore }` per design:
-     Remove iff state != removed; Keep iff state != removed and open_report_count > 0; Restore iff
-     state == removed and status != 'expired' and `expires_at > nowMs`.
+   - `group.block`, `group.blockTitle`, `group.blockBody` (`{handle}`), `group.blockConfirm`,
+     `group.blockError`.
 
-4. Add `app/src/lib/domain/moderation.test.ts` covering default/preset filter payload mapping,
-   clearing preset, combined filters, and the full action-availability matrix (visible+reports,
-   visible no reports, auto-hidden+reports, removed unexpired, removed expired, removed closed
-   unexpired). Run `cd app && npx vitest run src/lib/domain/moderation.test.ts`.
+   - Run `cd app && npm run i18n:validate` after adding both catalogs.
 
-### Phase 2B — pgTAP database tests ⟳ runs in parallel with Phase 2A
+### Phase 3A — Chats page: CTA, confirmations, and blocked rows
 
-> Prerequisite: Phase 1 complete (may start once migration exists; do not touch client files)
+> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3B and Phase 3C.
 
-1. Create `app/supabase/tests/013_moderation.sql` as a `BEGIN; ... ROLLBACK;` pgTAP file (like
-   existing tests, `SET local search_path = extensions, public`, explicit `plan(n)`).
+Edit `app/src/pages/Chats.tsx`:
 
-2. Build deterministic extra fixtures inside the transaction using auth users/profiles/posts
-   distinct from the seeded fixture. Cover:
-   - Non-moderator: `get_moderation_access()` false;
-     `get_moderation_posts`/`get_moderation_post`/`moderate_post` raise `not_moderator`; anon lacks
-     execute privilege. Insert moderator row as superuser -> access true; delete row -> next call
-     denied.
+1. When `userFilter` is present, fetch `api.getMyBlocks()` (and refetch after block/unblock) to
+   compute whether viewer has an active outgoing block on `userFilter`. Store loading/error state
+   without blocking chat list.
 
-   - List/filter/search/sort/pagination: default preset requires open reports, puts auto-hidden
-     first then oldest open report; clear preset returns all including removed/closed/expired;
-     moderation state/lifecycle/open-reports/search by text/handle/id combine;
-     newest/oldest/most_reported order; `limit` + `row_cursor` pages with no overlap/gaps.
+2. In the filtered banner (currently Clear filter button), add a second button next to Clear filter
+   when `userFilter && userFilter !== user?.id`: label `chats.block` or `chats.unblock` from state.
+   Clicking opens a confirmation `Sheet` with localized title/body (use `userHandle ?? fallback` in
+   copy). Confirm calls `api.blockUser(userFilter)` or `api.unblockUser(userFilter)`, disables
+   while busy, shows error banner on failure, reloads active block + `load()` on success, then
+   closes.
 
-   - Report cycles/auto-hide: 3 distinct reports hide post and open count is 3; Keep resolves
-     cycle, clears `hidden_at`, writes audit with actor/cycle, old reports no longer count; 3 new
-     distinct users hide again in a new cycle; a previously resolved reporter's `report_post` does
-     not insert/count; duplicate reports do not double count.
+3. Render thread rows:
+   - If `thread.post_unavailable` is true, render localized `chats.postUnavailable` in place of the
+     post excerpt (do not show `post_excerpt`).
 
-   - Remove: closes open cycle, sets `moderator_removed_at`, clears `hidden_at`, writes audit;
-     deck/interested/count/swipe/start_chat reject/exclude; existing thread remains readable via
-     `get_my_threads`/`get_thread` with `post_removed = true`; direct message insert as
-     authenticated is blocked by RLS; Restore unexpired clears removal; expired removed Restore
-     raises `invalid_state`; Restore does not reopen old reports, next new report starts fresh
-     cycle.
+   - For direct threads with `thread.other_blocked` and `thread.other_handle`, render handle text
+     as localized `chats.blockedHandle` (`@handle (blocked)`), retaining link to filtered chats.
 
-   - Concurrency/staleness: capture `updated_at`, perform one action, replay another action with
-     old `p_expected_updated_at` -> `stale_state` and state remains first verdict; invalid
-     transition (Keep with no open reports, Remove already removed) -> `invalid_state`.
+4. Confirm realtime `applyMessage` never leaks blocked group messages: rely on RLS, but after
+   block/unblock success call `load()` so existing rows refresh.
 
-   - Audit atomicity: temporarily create a failing BEFORE INSERT trigger on
-     `public.moderation_audit_events` inside the transaction, assert `moderate_post` fails and
-     post/cycle state is unchanged, then drop the trigger.
+### Phase 3B — Chat thread + group management entry points
 
-   - Privacy/grants: `get_moderation_posts`/`get_moderation_post` result definitions contain no
-     `location`, `reporter`, or `email`; authenticated has no direct table privilege/RLS access to
-     moderators/report_cycles/audit; moderation RPCs never expose reporter identity.
+> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3A and Phase 3C.
 
-3. Run `make db-seed && make db-test` from repo root (existing `001`–`012` must still pass,
-   especially `003_chat_safety.sql` direct report inserts).
+1. **Edit `app/src/pages/ChatThread.tsx`:**
+   - Post preview: if `detail.post_unavailable`, show `t('chatThread.postUnavailable')` instead of
+     `detail.post_excerpt`.
 
-### Phase 3A — Moderation console UI + route
+   - Direct header handle: if
+     `detail.kind === 'direct' && detail.outgoing_block_active && detail.other_handle`, render
+     `@handle (blocked)` via localized key; otherwise keep existing link/anonymous behavior.
 
-> Prerequisite: Phase 2A complete
+   - Group members: when rendering member list and message sender handles, if `member.blocked` and
+     `member.user_id !== user?.id`, append localized `(blocked)` suffix (reuse
+     `chats.blockedHandle` or chatThread key). Keep self unlabeled; links for other members remain.
 
-1. Add route in `app/src/app/router.tsx`: a direct child under `Protected` (sibling of
-   `AppLayout`), `{ path: '/moderation', element: <Moderation /> }`. Keep it outside `AppLayout` so
-   there is no mobile nav/FAB/header chrome. No navigation link anywhere.
+   - Composer/input: disable input and Send button when `sending || detail.composer_blocked`. Set
+     input placeholder:
+     - if
+       `detail.composer_blocked && detail.incoming_blocker_handle && !detail.outgoing_block_active`
+       → `t('chatThread.blockedBy', { handle: detail.incoming_blocker_handle })`
 
-2. Create `app/src/pages/Moderation.tsx` and small components under
-   `app/src/components/moderation/` as needed (`ConfirmDialog`, `FilterBar`, `PostList`,
-   `PostDetail`). Keep it desktop-first (`lg:grid-cols-[minmax(320px,420px)_1fr]`, stacked on small
-   screens) and keyboard operable.
-   - **Access gate:** on mount call `api.getModerationAccess()`. False or `isModerationDenied`
-     error -> render `<NotFound />`; network/other failure -> error banner/retry. Loading ->
-     `<Splash />`. Any later moderation API call returning `not_moderator`/`isModerationDenied`
-     switches to `<NotFound />`. Revoked access must stop working on the next request.
+     - if `detail.composer_blocked` and no revealed blocker handle →
+       `t('chatThread.blockedGeneric')`
 
-   - **State/filters:** start with `DEFAULT_MODERATION_FILTERS` (Needs review preset on). Filter
-     bar controls: Needs review toggle/chip; moderation state select/segmented
-     (Any/Visible/Auto-hidden/Removed); lifecycle (Any/Open/Closed/Expired); Open reports only
-     checkbox/toggle; search input (post text/handle/ID); sort select (Newest/Oldest/Most
-     reported). While preset is active disable/ignore Open reports toggle and sort; moderation
-     state/lifecycle/search still apply. Clearing preset sends no preset and shows all posts with
-     current filters/sort. Debounce search ~250ms and key requests/cursors by `moderationFilterKey`
-     so stale responses cannot overwrite newer filters.
+     - otherwise existing `t('chatThread.placeholder')`. Guard `send()` against
+       `detail.composer_blocked`; on send failure set error and refetch `getThread`/`getMessages`
+       so race-induced blocking shows disabled state.
 
-   - **List/pagination:** call `api.getModerationPosts` with mapped params; render rows with post
-     excerpt, author handle, lifecycle and moderation state text badges (not color-only), open
-     report count, timestamps (area label/remote if useful). Use cursor `Load more` (disable while
-     loading); reset list/cursor when filters change. Clicking a row loads
-     `api.getModerationPost(post_id)` into detail pane.
+   - Direct block action: in direct header when
+     `detail.other_user_id && detail.other_handle && !detail.outgoing_block_active`, show a ghost
+     button `t('chatThread.blockUser', { handle: other_handle })`. Add state for confirmation
+     `Sheet`; confirmation copy uses `chatThread.blockTitle/blockBody`; confirm calls
+     `api.blockUser(detail.other_user_id)`, busy/error state, close + `void load()` on success. Do
+     not show block action for anonymous unrevealed peer.
 
-   - **Detail:** show post text, author handle, lifecycle, moderation state, lifetime report reason
-     counts/counts from `report_reason_counts`, created/expires/hidden/removed timestamps, area
-     label or Remote. Never show coordinates/reporter info/emails/account moderation. Empty detail
-     state when no selection.
+   - Keep Add to group hiding when `detail.can_add_to_group` false (server sets false for blocks).
 
-   - **Actions:** derive availability from `moderationActionAvailability(detail, Date.now())`;
-     render only available action buttons (Remove always for non-removed; Keep only open reports;
-     Restore only removed+unexpired). All actions open an accessible confirmation dialog describing
-     that action's effect (`role="dialog"`, `aria-modal`, focusable confirm/cancel, Escape closes,
-     keyboard labels); no action fires until confirm. Pass `detail.updated_at` as expected
-     timestamp.
+   - `GroupSheet` `onSaved` continues to close and reload thread; pass/update as needed for block
+     refresh.
 
-   - **After action / errors:** no optimistic list/detail changes. Confirm button busy while
-     pending. On success refresh detail and list (increment a refresh counter that refetches
-     current filters page 1 and selected detail). On `stale_state`/`invalid_state` show a specific
-     error banner ("post changed / action no longer valid; refreshed") and refresh detail+list. On
-     `not_moderator` -> 404. On network/other error show error banner and leave state unchanged.
+2. **Edit `app/src/components/GroupSheet.tsx`:**
+   - Extend `GroupCandidate` usage with `blocked_by_me`.
 
-3. Add all new interface strings to both `app/src/i18n/locales/en.json` and `el.json` under
-   `moderation.*` (filters, states, lifecycle, action labels, confirmation titles/bodies, messages,
-   errors, empty/loading states, navigation/back if any). Never hardcode JSX text or user-facing
-   attributes; use `t(...)`.
+   - For each candidate row where `in_group` is true, render a small `Block` button unless
+     `blocked_by_me` is true (then show `@handle (blocked)` text). Keep checkbox behavior; existing
+     blocked members remain listed/checked so Save does not silently drop them.
 
-### Phase 3B — Removed-post author label and read-only chat UI ⟳ runs in parallel with Phase 3A
+   - Clicking Block opens an in-sheet confirmation view/panel (title/body/confirm/cancel using
+     `group.block*` copy) and, on confirm, calls `api.blockUser(candidate.user_id)` with busy/error
+     state. On success reload candidates (`api.getPostGroupCandidates`) and call `onSaved()` so
+     ChatThread reloads with updated labels/blocked state; on failure show error inside sheet.
 
-> Prerequisite: Phase 2A complete; do not edit `Moderation.tsx` or `router.tsx` files owned by
-> Phase 3A
+   - Non-originators never open this sheet (existing `detail.is_owner` guard in ChatThread), so no
+     group block action for them.
 
-1. `app/src/pages/MyPosts.tsx`: show a text badge `t('myPosts.removedByModeration')` when
-   `post.moderator_removed_at` is non-null (label “Removed by moderation.” / Greek equivalent). Do
-   not label auto-hidden posts; `MyPost` has no auto-hide field. Keep existing status/close
-   behavior otherwise.
+### Phase 3C — Settings Blocked screen
 
-2. `app/src/pages/ChatThread.tsx`: treat `detail.post_removed` like `detail.blocked` for write
-   controls while keeping messages readable. Disable input and Send when
-   `detail.blocked || detail.post_removed`; show a distinct banner for removed post
-   (`t('chatThread.removedBanner')`) and a read-only placeholder when only removed
-   (`t('chatThread.removedPlaceholder')`). Existing blocked banner/placeholder behavior stays when
-   `detail.blocked`.
+> Prerequisite: Phase 2 complete. ⟳ runs in parallel with Phase 3A and Phase 3B.
 
-3. Add keys to both catalogs: `myPosts.removedByModeration`, `chatThread.removedBanner`,
-   `chatThread.removedPlaceholder` (and Greek text).
+1. **Add `app/src/pages/Blocked.tsx`:**
+   - Load `api.getMyBlocks()` on mount; states loading (Splash), error banner with retry/close,
+     empty state, list.
 
-### Phase 4 — Component tests, E2E, verification
+   - Header with back button to `/settings` and `blocked.title`.
 
-> Prerequisite: Phase 3A and 3B complete; Phase 2B complete or running
+   - List each active block showing `@handle` and started time (localized date/time via
+     `RelativeTime` or `toLocaleString`), sorted as returned; each row has `blocked.unblock`
+     button.
 
-1. Add JSX component tests:
-   - `app/src/pages/Moderation.test.tsx` with `// @vitest-environment jsdom`, `initI18n('en')`,
-     `@testing-library/react`/`user-event`, mocked `api` module. Cover: non-moderator sees
-     `NotFound` and no moderation data; moderator opens with Needs review preset
-     (`getModerationPosts` receives preset), clearing preset changes params, filters/search/sort
-     combine; action availability buttons per state (visible+reports, removed unexpired, expired
-     removed, auto-hidden); Remove/Keep/Restore requires confirmation before `moderatePost`;
-     confirm passes `updated_at`; success refreshes detail/list; `stale_state` shows stale banner
-     and refreshes without optimistic removal; `not_moderator` switches to 404.
+   - Unblock opens confirmation `Sheet` (`blocked.unblockTitle/Body` with handle); confirm button
+     disabled while busy; calls `api.unblockUser(target_id)`, on success closes and reloads list,
+     on failure shows error banner inside sheet.
 
-   - `app/src/pages/MyPosts.test.tsx` with jsdom: mock `api.getMyPosts` with one
-     `moderator_removed_at` post and one non-removed post; assert “Removed by moderation” appears
-     only for the removed post (and not for unlabeled/auto-hidden rows). Wrap in `MemoryRouter` and
-     initialize i18n.
+2. **Update `app/src/app/router.tsx`:** add protected AppLayout route
+   `{ path: '/settings/blocked', element: <Blocked /> }`.
 
-   - Optionally add a small `ChatThread` jsdom test if needed to assert `post_removed` disables
-     Send and shows banner; at minimum verify via E2E/pgTAP.
+3. **Update `app/src/pages/Settings.tsx`:** add ghost button (e.g. near My posts/actions) labeled
+   `t('settings.blocked')` navigating to `/settings/blocked`.
 
-2. Add E2E helper in `app/e2e/helpers/auth.ts` (e.g. `createModeratorUser(tag)`): assert local
-   Supabase, create confirmed user via service-role admin client, insert `{ user_id }` into
-   `public.moderators` via admin client (service role), return email. Do not change existing helper
-   return contracts used by other specs.
+### Phase 4 — Tests and verification
 
-3. Add `app/e2e/moderation.spec.ts` (local Supabase, service-role helper): non-moderator opening
-   `/moderation` sees existing 404 experience; moderator opens `/moderation` and sees default Needs
-   review state; clears preset, searches by post text, selects post, confirms Remove -> state
-   updates and list refreshes; author's `/posts/mine` shows “Removed by moderation”; moderator
-   confirms Restore -> author label gone. Keep assertions resilient to en copy keys. Run
-   `cd app && npx playwright test e2e/moderation.spec.ts` with local stack running.
+> Prerequisite: Phase 1 for DB tests; Phase 3A/B/C + Phase 2 complete for e2e. DB tests can start
+> after Phase 1 in parallel with app phases.
 
-4. Update `README.md` todo “Moderation review UI” to checked only if implementing docs update is
-   desired; do not touch `CHECKLIST.md` unless infra/ops steps changed.
+1. **Add `app/supabase/tests/017_blocks.sql`** (pgTAP, `BEGIN; ... ROLLBACK;`, create extra users
+   as in `014_group_chats.sql`; use `SET LOCAL ROLE authenticated` + `request.jwt.claims` whenever
+   exercising RLS on direct table inserts/selects, and reset role for setup/assertions as needed).
+   Cover:
+   - unauthenticated block/unblock rejected; self-block rejected; table not accessible directly
+     (select/insert privileges revoked); `block_user` idempotent; `unblock_user` sets `ended_at`
+     and is idempotent; re-block inserts new active row; reverse block independent; `get_my_blocks`
+     only own outgoing rows, with handle/started_at.
 
-5. Run full verification commands from repo root:
-   - `make fmt-sql` (format new SQL) then `make check` (ESLint, SQL format check, typecheck, Vitest
-     including no-hardcoded-copy test and new unit/component tests).
+   - mutual post hide: seed author post + viewer-authored post, shortlist each; block hides both
+     from deck/interested/count for opposite user, retains swipe rows (assert count in swipes
+     unchanged), unblock restores visible shortlist/deck; blocked `swipe_post` / `start_chat` throw
+     `post_unavailable`.
 
-   - `make db-seed && make db-test` (all pgTAP tests).
+   - direct chat: existing thread/message; after block both participants' message inserts fail
+     under RLS; old messages remain selectable by both; `get_thread` fields show
+     outgoing/incoming/composer states; both-direction block states; `get_my_threads` direct row
+     shows `other_blocked` only to blocker and keeps post excerpt hidden when post belongs to
+     blocked author.
 
-   - `make build`.
+   - group owner block: owner blocks member B; B message insert fails under RLS, owner/third member
+     inserts succeed; B sees only messages `<= started_at` via RLS and `get_thread` composer
+     blocked
+     - incoming handle; owner/third see member `blocked=true`; `get_my_threads` for B uses old
+       visible `last_body`/`last_at`, unread false for post-block messages, thread still listed,
+       post excerpt hidden (`post_unavailable=true`); `_unread_thread_count_for` excludes hidden
+       post-block messages; third-party originator groups unaffected by non-originator block;
+       owner's post-group member labels.
 
-   - `cd app && npx playwright test e2e/moderation.spec.ts` (or `make e2e`).
+   - group membership: blocked candidate omitted from `get_post_group_candidates`, existing blocked
+     member retained and saveable via `sync_post_group_members`; adding blocked pair via
+     `add_peer_to_post_group` / new sync throws `invalid_group_member`; `can_add_to_group` false.
+
+   - push trigger: with local vault push secrets seeded, blocked group target gets no queued
+     `net.http_request_queue` dispatch for post-block message, while visible member gets one;
+     direct blocked insert produces no dispatch.
+
+   - account delete cascades blocks (delete user via `delete_my_account` or auth delete; assert
+     block rows for that user removed).
+
+2. **Add `app/e2e/blocking.spec.ts`** covering end-to-end UI flows (use existing helpers
+   `createConfirmedUser`, `signIn`, `completeOnboarding`; create two/three browser contexts):
+   - Direct chat block: viewer messages author; author blocks from direct chat after confirmation;
+     author sees `@viewer (blocked)` + disabled composer; viewer reloads and sees history +
+     disabled composer placeholder `@author has blocked you`; both cannot send.
+
+   - Filtered Chats CTA + Settings Blocked screen: handle link opens filtered chats; Block CTA next
+     to Clear filter with confirmation toggles to Unblock; Settings → Blocked lists user with
+     Unblock confirmation; unblocking restores CTA/visibility; self filter hides CTA if tested.
+
+   - Post hiding: both users shortlist each other's posts pre-block; after block posts disappear
+     from Deck/Interested/count; after unblock Interested reappears for retained swipe.
+
+   - Group originator block: author creates post, viewer + third user message/start chats; author
+     creates group/manages members, blocks viewer with confirmation; owner/third see
+     `@viewer (blocked)`; viewer reload sees only messages up to block time and disabled
+     placeholder; third-party new message after block is not visible to viewer, owner/third can
+     still send; non-owner does not see group block controls.
+
+3. **Verification commands (run from repo root):**
+   - `make fmt-sql`
+
+   - `make check` (ESLint + pg_format check + typecheck + i18n validation + Vitest)
+
+   - `make db-start` if needed; `make db-seed && make db-test` (all pgTAP incl `017_blocks.sql`)
+
+   - `make e2e` (all Playwright incl `blocking.spec.ts`; requires local stack/env)
+
+   - `make build`
+
+   - Fix any existing tests affected by new `get_thread`/`get_my_threads` fields or group sheet
+     changes.
 
 ## Testing Strategy
 
-- **Unit/domain:** `app/src/lib/domain/moderation.test.ts` — Vitest, exact command
-  `cd app && npx vitest run src/lib/domain/moderation.test.ts`. Covers filter/preset payload and
-  action availability matrix.
+- **pgTAP:** `app/supabase/tests/017_blocks.sql` as detailed above; covers schema, RPC permissions,
+  RLS message/select/insert enforcement, discovery filtering, thread list/detail fields,
+  unread/push suppression, group candidate/sync/add guards, reverse-block independence, unblock
+  restore, and account-deletion cascade. Run: `make db-seed && make db-test` (after local Supabase
+  is running and migration applied via reset/migration up).
 
-- **Component:** `app/src/pages/Moderation.test.tsx` and `app/src/pages/MyPosts.test.tsx` —
-  Vitest + jsdom + Testing Library, mock `api`. Covers route guard/404, preset/filter behavior,
-  action validity, confirmation, stale/conflict refresh, revoked access, and author removed label.
-  `cd app && npx vitest run src/pages/Moderation.test.tsx src/pages/MyPosts.test.tsx`.
+- **Playwright e2e:** `app/e2e/blocking.spec.ts` covers real browser UI entry points, confirmation
+  sheets (block + unblock), blocked handle rendering, disabled composer/placeholders, frozen group
+  view, hide/restore post shortlists, and Settings Blocked screen. Run: `make e2e` or
+  `cd app && npx playwright test e2e/blocking.spec.ts` with local Supabase + `app/.env.local`
+  including service role key.
 
-- **Database/RLS/RPC:** `app/supabase/tests/013_moderation.sql` — pgTAP, run
-  `make db-seed && make db-test`. Covers authorization/revocation, filters/search/sort/cursor
-  pagination, report cycles/reporting uniqueness/re-hide, Keep/Remove/Restore state transitions,
-  removed post visibility/interaction blocking/read-only thread RLS, audit atomicity, stale
-  concurrent actions, and privacy/result columns. Existing `001`–`012` tests must pass unchanged.
+- **Existing suites:** Run full `make check` and `make e2e`; existing group-chat, chat-filters,
+  realtime-chat, push, settings, and delete-account tests must remain green. Any SQL function
+  replacement must keep prior return columns used by existing tests; new columns are additive.
 
-- **E2E:** `app/e2e/moderation.spec.ts` — Playwright, run
-  `cd app && npx playwright test e2e/moderation.spec.ts`. Covers non-mod 404, moderator console
-  default/filter/selection/confirmation/Remove/Restore, and author My posts label.
-
-- **Static/format:** `make check` (ESLint, `pg_format` check, typecheck, unit tests including
-  `noHardcodedText.test.ts` and i18n catalog validation via build/script), `make build`.
+- **Unit/i18n:** `npm run i18n:validate`, `noHardcodedText.test.ts`, and Vitest suite must pass; no
+  new pure domain helper is required.
 
 ## Success Criteria
 
-- [ ] `/moderation` exists as a protected standalone route outside `AppLayout`; signed-in
-      non-moderators see `NotFound` (including after revoked access), and unauthenticated
-      navigation follows existing login guard.
+- [ ] `0006_blocks.sql` applies on fresh reset and `blocks` has soft rows with one active row per
+      directed pair, cascade on account deletion, no direct client table access.
 
-- [ ] Every moderation read/action/access check is server-authorized by `public.moderators`; direct
-      RPC calls by non-moderators/anon are denied, and revocation takes effect on the next request.
+- [ ] `block_user`/`unblock_user`/`get_my_blocks` enforce auth, idempotency, independent reverse
+      blocks, and own-outgoing-only listing.
 
-- [ ] Moderator list API/page supports all-posts browsing with combined moderation-state,
-      lifecycle, open-reports, search (text/handle/post ID), sort filters and cursor pagination;
-      default Needs review shows open-report posts with auto-hidden first then oldest open report;
-      clearing preset exposes all posts.
+- [ ] Active block mutually hides posts from deck/interested/count and post-targeted RPCs while
+      retaining swipes; unblock restores visibility.
 
-- [ ] Detail response shows post content, author handle, lifecycle/moderation state, report reason
-      counts, timestamps, area label and never returns coordinates, reporter identities, emails, or
-      non-moderation account data.
+- [ ] Direct threaded messaging is rejected for both parties under RLS; thread UI shows blocked
+      handle/placeholder/disabled composer; both-direction and incoming/outgoing fields work.
 
-- [ ] Keep requires open reports, resolves current cycle, clears report auto-hide, writes audit,
-      and old reports stop counting; three new distinct reports can auto-hide again; same reporter
-      cannot report the same post again in a later cycle.
+- [ ] Group originator blocks mute target sends, filter target's message read/list/unread/push to
+      `<= started_at`, label member blocked for others, and leave non-originator groups unchanged.
 
-- [ ] Remove soft-removes any non-removed post, closes its current report cycle, hides it from
-      deck/interested/count/swipe/start_chat, freezes existing thread message inserts while reads
-      remain, labels it in My posts, and writes audit atomically.
+- [ ] Existing threads remain listed; blocked post references show "Post unavailable"; chat list
+      previews/unread/push/realtime do not leak hidden messages.
 
-- [ ] Restore is available only for moderator-removed unexpired posts, clears removal, and expired
-      removed posts are rejected with `invalid_state`.
+- [ ] Group candidate/add/sync flows omit/reject new blocked pairs while preserving existing
+      blocked memberships; non-blocked behavior unchanged.
 
-- [ ] Remove/Keep/Restore confirmations are keyboard accessible and required; no optimistic
-      updates; stale/concurrent actions (`stale_state`) and invalid states refresh the console with
-      a clear message; audit insert failure rolls back post/cycle changes.
-
-- [ ] Auto-hidden posts do not show the My posts removed label; closed/expired/removed states
-      remain independent.
-
-- [ ] `make check`, `make db-seed && make db-test`, `make build`, and moderation E2E pass.
+- [ ] Entry points (direct chat, group management, handle-filtered Chats CTA, Settings Blocked
+      screen) work with confirmation for block and unblock; Settings/Blocked screen localized.
 
 ## Gotchas
 
-- **Do not edit `0001`–`0007`.** All schema/RPC/policy changes go into the new additive migration;
-  `make fmt-sql` must own SQL formatting.
+- Latest SQL definitions live in later migrations (`0002`, `0004`, `0005`); copy latest body before
+  adding block checks, not the obsolete `0001` versions.
 
-- **Existing pgTAP `003_chat_safety.sql` inserts into `reports` without `cycle_id`.** The BEFORE
-  INSERT trigger must create/assign the open cycle when `cycle_id` is null, and the AFTER trigger
-  must still hide at 3 reports and keep `report_count >= 3`.
+- Changing return shapes of `get_my_threads`, `get_thread`, or `get_post_group_candidates` requires
+  `DROP FUNCTION IF EXISTS` first, then recreate and reapply `REVOKE`/`GRANT`. Forgetting grants
+  breaks authenticated RPC access.
 
-- **Unique open cycle under concurrency.** Lock the post row in the BEFORE INSERT trigger (and
-  `FOR UPDATE` in moderation actions) so concurrent reports/actions serialize; the partial unique
-  index is a backstop, not the only guard.
+- Do not grant `authenticated` execute on `_is_blocked_pair` or `_is_message_visible_to` (would
+  expose/probe blocks). Only grant `_can_read_message` and `_can_send_message` for RLS policies.
 
-- **Do not reset lifetime `posts.report_count`** on Keep/Remove unless rechecking existing tests;
-  auto-hide threshold must count reports in the unresolved cycle only. `hidden_at` is auto-hide;
-  `moderator_removed_at` is moderator removal. Remove clears `hidden_at`; Restore must not reopen
-  old reports/cycles.
+- `now()` is transaction-start time; use `<= started_at` visibility so messages at block boundary
+  match design, and never filter direct history by `started_at`.
 
-- **Return-type changes require DROP + CREATE + re-grant.** In particular `get_thread` adds
-  `post_removed`; failure to drop first or re-grant breaks PostgREST/RPC access. Keep pinned
-  `search_path`, `SECURITY DEFINER`, and explicit `REVOKE`/`GRANT` on every new function.
+- Group originator checks must use the `role = 'owner'` participant, not `created_by` or post
+  author alone; `sync_post_group_members` must allow existing blocked members in the submitted
+  target list while rejecting newly added blocked pairs.
 
-- **Privacy/grants:** new private tables must be RLS-enabled with no policies and explicitly
-  revoked from `anon, authenticated, public` even though local Supabase auto-expose can grant
-  tables. Never put actor in `posts` or reporter identity/email in moderation payloads. Moderation
-  result definitions are asserted by pgTAP to contain no `location`/`reporter`/`email`.
+- Group freeze hides **all** post-block messages from target, including third-party senders; do not
+  only filter messages authored by the target.
 
-- **RLS for messages:** blocking sends requires updating `messages_insert_member` policy, not only
-  UI disable; existing reads must remain allowed. `get_my_threads` must continue listing the
-  thread; only `get_thread` adds `post_removed`.
+- Reverse blocks are independent: `unblock_user` must only end caller's outgoing row; do not delete
+  active/history rows or touch reverse rows.
 
-- **Stale actions rely on `updated_at`:** reports and moderation actions both update
-  `posts.updated_at` through `posts_set_updated_at`; send the detail row's exact `updated_at` and
-  refresh both detail/list after any conflict. Do not compare only client-side state.
+- Do not update `interested_count` or delete `swipes` when blocking; only filter read paths.
 
-- **Request race/cursor:** reset list/cursor on any filter/preset/search change; tag in-flight
-  requests by `moderationFilterKey` so an old response cannot overwrite new filters or append wrong
-  pages.
+- Direct chat block action depends on peer identity reveal; keep `other_handle` reveal privacy and
+  show generic blocked copy if blocker remains anonymous.
 
-- **Copy:** every new string must exist in both `en.json` and `el.json` (valid ICU messages) and be
-  accessed via `t()`; `noHardcodedText.test.ts` scans JSX text/attributes and `set*` error setters.
+- `post_unavailable` must null/override `post_excerpt` in both `get_thread` and `get_my_threads`;
+  UI must not render hidden post text from stale fields.
+
+- Realtime `messages` insert delivery and push trigger must share the same visibility rule as RLS;
+  hidden group messages must not leak via Chats `applyMessage`, unread badges, or push payloads.
+
+- GroupSheet must keep existing blocked member checkboxes selected; omitting them would make Save
+  remove membership via `sync_post_group_members`.
+
+- Use i18n keys for every new UI string in both `en.json` and `el.json`; no hardcoded text.
+
+- Run `make fmt-sql`; never hand-format SQL.

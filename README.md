@@ -191,7 +191,7 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 | --------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
 | `VITE_SUPABASE_URL`         | client               | Supabase API URL (`npx supabase status`)                                                |
 | `VITE_SUPABASE_ANON_KEY`    | client               | Supabase anon key                                                                       |
-| `VITE_DEV_LOGIN`            | client + dev server  | Local-only passwordless email login; `true` enables it, unset/`false` disables it        |
+| `VITE_DEV_LOGIN`            | client + dev server  | Local-only passwordless email login; `true` enables it, unset/`false` disables it       |
 | `VITE_VAPID_PUBLIC_KEY`     | client               | **Public** Web Push VAPID key, baked in at build time                                   |
 | `MAPBOX_SECRET_TOKEN`       | Edge Function secret | **Secret** Mapbox token in `supabase/functions/.env`; hosted via `supabase secrets set` |
 | `PUSH_DISPATCH_SECRET`      | Edge Function secret | Shared secret sent by the database trigger to `push-dispatch`                           |
@@ -521,17 +521,20 @@ category/tag filters, map UI.
 
 ## Todos
 
+### Main
+
+- [ ] Leave thread functionality
+
+- [ ] Reports (post or user, maybe only post)
+
+- [ ] Moderation UI
+
+- [ ] Docs under landing page
+
 Small, concrete things. Product-level "not yet" items live in [`DESIGN.md`](./DESIGN.md) →
 _Deferred_.
 
 ### Correctness & housekeeping
-
-- [x] **Add CI.** There is no `.github/workflows` at all. On push: `make lint`, `make typecheck`,
-      `make test`, `make db-seed && make db-test`, `make e2e`.
-
-- [ ] **Make a pin removable.** `upsert_my_profile` clears the pin when the area label changes
-      without new coordinates, but Settings still has no explicit "un-pin" action that keeps the
-      same label. Add a flag or small RPC for "un-pin me".
 
 - [ ] **NSFW toggle drift.** Settings writes `plateia.nsfw`, but an already-open Deck reads it only
       on mount. Dispatch an event (like `plateia:interested`) or lift it into a context.
@@ -542,14 +545,7 @@ _Deferred_.
 - [ ] **`src/lib/supabase/database.types.ts` is unused.** Nothing imports it — either wire it up or
       stop generating it.
 
-- [x] Change expiration granularity: presets now run
-      `5m · 30m · 1h · 3h · 6h · 12h · 1d · 3d · 7d · 14d · 30d` (default/max 7d).
-
 ### Product
-
-- [x] **Prompt mobile-browser users to install the PWA.** Bottom sheet appears only on mobile,
-      non-installed browsers, once; dismisses by storing a `localStorage` timestamp
-      (`plateia.installPrompt.dismissedAt`). Shows iOS Share-sheet or Android browser-menu steps.
 
 - [ ] **Smart bottom safe-area padding.** `env(safe-area-inset-bottom)` is non-zero for both
       obscuring nav bars and thin gesture indicators. Add a small JS probe (platform + inset
@@ -557,33 +553,20 @@ _Deferred_.
       navigation; re-measure on resize/visibility change. Revisit exact insets with Capacitor
       later.
 
-- [ ] **The play seed has no social graph.** `make db-seed-play` creates users and posts but no
-      swipes, threads or messages, so Chats and Interested are always empty in playtest mode.
-
-- [x] **Account deletion.** Settings → **Delete my account** (red, confirmed); deletes the auth
-      user and cascades owned data.
-
 - [ ] **Sign out everywhere.** Individual account deletion cascades sessions, but there is no
       separate "sign out all devices" control outside deletion.
-
-- [ ] **Moderation redesign.** Reports and blocking were removed from schema and UI to start
-      fresh; add the schema/UI design when ready.
-
-- [x] Landing page
-
-- [ ] Localization
 
 ### Deferred until the Capacitor + app-store build
 
 - [ ] **Google OAuth and magic-link sign-in.** Both need real deep links to return to the context
       that asked for them; until then sign-in is email-code only. See `DESIGN.md` → _Deferred_.
 
-- [ ] Native wrappers, push notifications, chat media, map UI — the rest of `DESIGN.md`'s deferred
-      list.
+- [ ] Native wrappers, push notifications, chat media, map UI — the rest of initial `DESIGN.md`'s
+      deferred list.
 
 ---
 
 ## License
 
-Plateia is licensed under the [GNU Affero General Public License v3.0](LICENSE)
-(`AGPL-3.0-only`). Copyright (c) 2026 Konstantinos Bairaktaris.
+Plateia is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+Copyright (c) 2026 Konstantinos Bairaktaris.
