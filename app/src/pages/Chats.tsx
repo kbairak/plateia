@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../app/AuthProvider';
 import type { ThreadSummary } from '../lib/types';
+import { chatsUserPath } from '../lib/domain/chats';
 import { relativeTime } from '../lib/domain/posts';
-import { Banner, EmptyState, LoadMore, Segmented, Splash } from '../components/ui';
+import { Banner, Button, EmptyState, LoadMore, Segmented, Splash } from '../components/ui';
 
 type ChatFilter = 'all' | 'author' | 'responder';
 
@@ -37,6 +38,10 @@ export default function Chats() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const postFilter = searchParams.get('post');
+  const userFilter = searchParams.get('user');
+  const userHandle = searchParams.get('handle');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -47,7 +52,11 @@ export default function Chats() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const page = await api.getMyThreads({ role: filter === 'all' ? null : filter });
+      const page = await api.getMyThreads({
+        role: filter === 'all' ? null : filter,
+        postId: postFilter,
+        userId: userFilter,
+      });
       setThreads(page.rows);
       setNextCursor(page.nextCursor);
       setError(null);
@@ -58,7 +67,7 @@ export default function Chats() {
     } finally {
       setLoading(false);
     }
-  }, [filter, t]);
+  }, [filter, postFilter, userFilter, t]);
 
   // Background refresh. A plain refetch would replace the list with page 1 and
   // throw away everything the user scrolled to, so merge instead: the newest
@@ -67,20 +76,29 @@ export default function Chats() {
   // where the user actually is.
   const refresh = useCallback(async () => {
     try {
-      const page = await api.getMyThreads({ role: filter === 'all' ? null : filter });
+      const page = await api.getMyThreads({
+        role: filter === 'all' ? null : filter,
+        postId: postFilter,
+        userId: userFilter,
+      });
       setThreads((prev) => mergeThreads(prev, page.rows));
       setNextCursor((cur) => cur ?? page.nextCursor);
       setError(null);
     } catch {
       // A background refresh must never wipe an already-good list.
     }
-  }, [filter]);
+  }, [filter, postFilter, userFilter]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;
     setLoadingMore(true);
     try {
-      const page = await api.getMyThreads({ cursor: nextCursor, role: filter === 'all' ? null : filter });
+      const page = await api.getMyThreads({
+        cursor: nextCursor,
+        role: filter === 'all' ? null : filter,
+        postId: postFilter,
+        userId: userFilter,
+      });
       setThreads((prev) => {
         const seen = new Set(prev.map((t) => t.thread_id));
         return [...prev, ...page.rows.filter((t) => !seen.has(t.thread_id))];
@@ -91,7 +109,11 @@ export default function Chats() {
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, filter, t]);
+  }, [nextCursor, filter, postFilter, userFilter, t]);
+
+  function clearChatFilter() {
+    setSearchParams({}, { replace: true });
+  }
 
   useEffect(() => {
     void load();
@@ -146,6 +168,21 @@ export default function Chats() {
     <div className="p-4">
       <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">{t('chats.title')}</h2>
 
+      {(postFilter || userFilter) && (
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-[13px] text-teal-900">
+          <span className="font-semibold">
+            {userFilter
+              ? userHandle
+                ? t('chats.filteredUser', { handle: userHandle })
+                : t('chats.filteredUserFallback')
+              : t('chats.filteredPost')}
+          </span>
+          <Button size="sm" variant="ghost" className="shrink-0" onClick={clearChatFilter}>
+            {t('chats.clearFilter')}
+          </Button>
+        </div>
+      )}
+
       <Segmented
         value={filter}
         onChange={setFilter}
@@ -162,16 +199,27 @@ export default function Chats() {
       {loading ? (
         <Splash label={t('chats.loading')} />
       ) : threads.length === 0 ? (
-        <EmptyState title={t(EMPTY_COPY[filter].titleKey)} hint={t(EMPTY_COPY[filter].hintKey)} />
+        postFilter || userFilter ? (
+          <EmptyState title={t('chats.emptyFiltered')} />
+        ) : (
+          <EmptyState title={t(EMPTY_COPY[filter].titleKey)} hint={t(EMPTY_COPY[filter].hintKey)} />
+        )
       ) : (
         <>
           <ul className="space-y-3">
             {threads.map((thread) => (
               <li key={thread.thread_id}>
-                <button
-                  type="button"
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => navigate(`/chats/${thread.thread_id}`)}
-                  className={`w-full rounded-2xl border p-4 text-left ${
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      navigate(`/chats/${thread.thread_id}`);
+                    }
+                  }}
+                  className={`w-full cursor-pointer rounded-2xl border p-4 text-left ${
                     thread.unread ? 'border-teal-200 bg-teal-50/60' : 'border-slate-200 bg-white'
                   }`}
                 >
@@ -187,6 +235,14 @@ export default function Chats() {
                             {t('chats.groupMembers', { count: thread.member_count })}
                           </span>
                         </>
+                      ) : thread.other_handle && thread.other_user_id ? (
+                        <Link
+                          to={chatsUserPath(thread.other_user_id, thread.other_handle)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-bold text-teal-700 hover:underline"
+                        >
+                          @{thread.other_handle}
+                        </Link>
                       ) : thread.other_handle ? (
                         <span className="font-bold">@{thread.other_handle}</span>
                       ) : (
@@ -215,7 +271,7 @@ export default function Chats() {
                       {thread.post_excerpt}
                     </p>
                   )}
-                </button>
+                </div>
               </li>
             ))}
           </ul>

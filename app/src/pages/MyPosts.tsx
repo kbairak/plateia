@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { MyPost } from '../lib/types';
+import { chatsPostPath } from '../lib/domain/chats';
 import { relativeTime } from '../lib/domain/posts';
 import { labelForLanguage } from '../lib/domain/languages';
 import { isMobileDevice } from '../lib/pwa/installPrompt';
@@ -12,7 +13,6 @@ import {
   shouldPromptNotificationsAfterFirstPost,
 } from '../lib/push/notifications';
 import { Banner, Button, EmptyState, Sheet, Splash } from '../components/ui';
-import { GroupSheet } from '../components/GroupSheet';
 
 export default function MyPosts() {
   const { t, i18n } = useTranslation();
@@ -28,7 +28,6 @@ export default function MyPosts() {
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
-  const [groupPost, setGroupPost] = useState<MyPost | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,6 +106,19 @@ export default function MyPosts() {
     }
   }
 
+  async function openGroupChat(postId: string) {
+    setBusyId(postId);
+    setError(null);
+    try {
+      const threadId = await api.ensurePostGroup(postId);
+      navigate(`/chats/${threadId}`);
+    } catch {
+      setError(t('myPosts.errorGroup'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading) return <Splash label={t('myPosts.loading')} />;
 
   return (
@@ -150,50 +162,58 @@ export default function MyPosts() {
         <EmptyState title={t('myPosts.emptyTitle')} hint={t('myPosts.emptyHint')} />
       ) : (
         <ul className="space-y-3">
-          {posts.map((post) => (
-            <li key={post.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-              <p className="mb-2 break-words text-[15px] font-semibold leading-snug">{post.text}</p>
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
-                  {post.is_remote ? t('myPosts.remote') : (post.area_label ?? t('myPosts.local'))}
-                </span>
-                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">{labelForLanguage(post.lang)}</span>
-                {post.nsfw && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-700">{t('myPosts.nsfw')}</span>}
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
-                  {t(`postStatus.${post.status}`)} · {post.status === 'open' ? t('postStatus.expires', { time: relativeTime(post.expires_at, Date.now(), i18n.language) }) : t('postStatus.expiredLabel')}
-                </span>
-              </div>
-              <div className="mt-3 flex items-center gap-4">
-                <div>
-                  <div className="text-xl font-extrabold">{post.interested_count}</div>
-                  <div className="text-[11px] text-slate-500">{t('myPosts.interested')}</div>
+          {posts.map((post) => {
+            const expired =
+              post.status === 'expired' || new Date(post.expires_at).getTime() <= Date.now();
+            return (
+              <li key={post.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="mb-2 break-words text-[15px] font-semibold leading-snug">{post.text}</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                    {post.is_remote ? t('myPosts.remote') : (post.area_label ?? t('myPosts.local'))}
+                  </span>
+                  <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">{labelForLanguage(post.lang)}</span>
+                  {post.nsfw && <span className="rounded-full bg-red-50 px-2 py-0.5 text-red-700">{t('myPosts.nsfw')}</span>}
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                    {t(`postStatus.${post.status}`)} · {post.status === 'open' ? t('postStatus.expires', { time: relativeTime(post.expires_at, Date.now(), i18n.language) }) : t(`postStatus.${post.status}`)}
+                  </span>
                 </div>
-                <div className="flex-1" />
-                {post.status === 'open' && (
-                  <Button size="sm" variant="ghost" onClick={() => setGroupPost(post)}>
-                    {t('myPosts.groupChat')}
-                  </Button>
-                )}
-                {post.status === 'open' && (
-                  <Button size="sm" variant="ghost" disabled={busyId === post.id} onClick={() => void close(post.id)}>
-                    {t('myPosts.close')}
-                  </Button>
-                )}
-              </div>
-            </li>
-          ))}
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <div>
+                    <div className="text-xl font-extrabold">{post.interested_count}</div>
+                    <div className="text-[11px] text-slate-500">{t('myPosts.interested')}</div>
+                  </div>
+                  <div className="flex-1" />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {!expired && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === post.id}
+                        onClick={() => void openGroupChat(post.id)}
+                      >
+                        {t('myPosts.groupChat')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => navigate(chatsPostPath(post.id))}
+                    >
+                      {t('myPosts.openChats')}
+                    </Button>
+                    {!expired && post.status === 'open' && (
+                      <Button size="sm" variant="ghost" disabled={busyId === post.id} onClick={() => void close(post.id)}>
+                        {t('myPosts.close')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
-
-      <GroupSheet
-        open={!!groupPost}
-        postId={groupPost?.id ?? null}
-        onClose={() => setGroupPost(null)}
-        onSaved={(threadId) => {
-          setGroupPost(null);
-          if (threadId) navigate(`/chats/${threadId}`);
-        }}
-      />
     </div>
   );
 }

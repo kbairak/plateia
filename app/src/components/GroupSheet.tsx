@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import type { GroupCandidate } from '../lib/types';
 import { Banner, Button, Sheet } from './ui';
 
-/** Author-only member picker for a post's single group chat. */
+/** Author-only member picker for a post's group chat. */
 export function GroupSheet({
   open,
   postId,
@@ -14,12 +14,11 @@ export function GroupSheet({
   open: boolean;
   postId: string | null;
   onClose: () => void;
-  onSaved: (threadId: string | null) => void;
+  onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const [candidates, setCandidates] = useState<GroupCandidate[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [groupThreadId, setGroupThreadId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,13 +30,11 @@ export function GroupSheet({
     setError(null);
     setCandidates([]);
     setSelected(new Set());
-    setGroupThreadId(null);
     api
       .getPostGroupCandidates(postId)
       .then((rows) => {
         if (!active) return;
         setCandidates(rows);
-        setGroupThreadId(rows.find((row) => row.group_thread_id)?.group_thread_id ?? null);
         setSelected(new Set(rows.filter((row) => row.in_group).map((row) => row.user_id)));
       })
       .catch(() => {
@@ -65,8 +62,8 @@ export function GroupSheet({
     setSaving(true);
     setError(null);
     try {
-      const threadId = await api.syncPostGroupMembers(postId, [...selected]);
-      onSaved(threadId);
+      await api.syncPostGroupMembers(postId, [...selected]);
+      onSaved();
     } catch {
       setError(t('group.error'));
     } finally {
@@ -74,7 +71,7 @@ export function GroupSheet({
     }
   }
 
-  const canSave = !saving && !loading && (groupThreadId !== null || selected.size > 0);
+  const canSave = !saving && !loading && selected.size > 0;
 
   return (
     <Sheet open={open} onClose={onClose}>
@@ -109,16 +106,6 @@ export function GroupSheet({
         </ul>
       )}
       <div className="flex flex-col gap-2">
-        {groupThreadId && (
-          <Button
-            variant="ghost"
-            className="w-full"
-            disabled={saving || loading}
-            onClick={() => onSaved(groupThreadId)}
-          >
-            {t('group.open')}
-          </Button>
-        )}
         <Button className="w-full" disabled={!canSave} onClick={() => void save()}>
           {saving ? t('group.saving') : t('group.save')}
         </Button>

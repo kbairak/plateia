@@ -254,7 +254,6 @@
   "group.noCandidates": "People who message you about this post will appear here.",
   "group.save": "Save group",
   "group.saving": "Saving…",
-  "group.open": "Open group chat",
   "group.error": "Could not update the group. Try again.",
   "chatThread.group": "Group chat",
   "chatThread.manageGroup": "Manage people",
@@ -262,5 +261,12 @@
   "chatThread.leaveTitle": "Leave this group?",
   "chatThread.leaveBody": "You will stop receiving group messages and won’t be able to open this group again unless added back.",
   "chatThread.leaveError": "Could not leave the group. Try again.",
-  "chatThread.emptyGroup": "No messages in this group yet."
+  "chatThread.emptyGroup": "No messages in this group yet.",
+  "myPosts.openChats": "Open chats",
+  "myPosts.errorGroup": "Could not open the group chat. Try again.",
+  "chats.filteredPost": "Showing chats for one post",
+  "chats.filteredUser": "Showing chats with @{handle}",
+  "chats.filteredUserFallback": "Showing chats with one person",
+  "chats.clearFilter": "Clear filter",
+  "chats.emptyFiltered": "No chats match this filter."
 }

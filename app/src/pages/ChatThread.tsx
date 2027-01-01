@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase/client';
 import type { Message, ThreadDetail } from '../lib/types';
+import { chatsUserPath } from '../lib/domain/chats';
 import { useAuth } from '../app/AuthProvider';
 import { Banner, Button, Sheet, Splash } from '../components/ui';
 import { GroupSheet } from '../components/GroupSheet';
@@ -122,6 +123,13 @@ export default function ChatThread() {
                 <>
                   {t('chatThread.group')} · {t('chats.groupMembers', { count: detail.member_count })}
                 </>
+              ) : detail.other_handle && detail.other_user_id ? (
+                <Link
+                  to={chatsUserPath(detail.other_user_id, detail.other_handle)}
+                  className="text-teal-700 hover:underline"
+                >
+                  @{detail.other_handle}
+                </Link>
               ) : detail.other_handle ? (
                 <>@{detail.other_handle}</>
               ) : (
@@ -130,7 +138,21 @@ export default function ChatThread() {
             </div>
             {detail.kind === 'group' && detail.members.length > 0 && (
               <div className="truncate text-[11px] text-slate-500">
-                {detail.members.map((member) => `@${member.handle}`).join(' · ')}
+                {detail.members.map((member, index) => (
+                  <span key={member.user_id}>
+                    {index > 0 && ' · '}
+                    {member.user_id !== user?.id ? (
+                      <Link
+                        to={chatsUserPath(member.user_id, member.handle)}
+                        className="hover:text-teal-700 hover:underline"
+                      >
+                        @{member.handle}
+                      </Link>
+                    ) : (
+                      <span>@{member.handle}</span>
+                    )}
+                  </span>
+                ))}
               </div>
             )}
             <div className="truncate text-[12px] text-slate-500">{detail.post_excerpt}</div>
@@ -164,18 +186,31 @@ export default function ChatThread() {
         )}
         {messages.map((message) => {
           const mine = message.sender_id === user?.id;
-          const senderHandle =
+          const senderMember =
             detail.kind === 'group' && !mine
-              ? detail.members.find((member) => member.user_id === message.sender_id)?.handle ??
-                t('chats.anonymous')
-              : null;
+              ? detail.members.find((member) => member.user_id === message.sender_id)
+              : undefined;
+          const senderHandle = detail.kind === 'group' && !mine
+            ? senderMember?.handle ?? t('chats.anonymous')
+            : null;
           return (
             <div
               key={message.id}
               className={`flex max-w-[80%] flex-col ${mine ? 'ml-auto items-end' : 'items-start'}`}
             >
               {senderHandle && (
-                <div className="mb-0.5 px-1 text-[11px] font-bold text-slate-500">@{senderHandle}</div>
+                <div className="mb-0.5 px-1 text-[11px] font-bold text-slate-500">
+                  {senderMember ? (
+                    <Link
+                      to={chatsUserPath(senderMember.user_id, senderMember.handle)}
+                      className="hover:text-teal-700 hover:underline"
+                    >
+                      @{senderHandle}
+                    </Link>
+                  ) : (
+                    <>@{senderHandle}</>
+                  )}
+                </div>
               )}
               <div
                 className={`max-w-full break-words rounded-2xl border px-3 py-2 text-[15px] ${

@@ -46,15 +46,19 @@ test('post author adds a subset of chatters to the post group chat', async ({ br
   const bob = await openInterestedChat(browser, bobEmail, 'bob', note, 'I can bring plates.');
   const cara = await openInterestedChat(browser, caraEmail, 'cara', note, 'I know the clerk.');
 
-  // Author adds Bob only, not Cara.
+  // Author opens the group screen immediately, then adds Bob via Manage people.
   await author.getByRole('button', { name: 'Group chat' }).click();
+  await expect(author).toHaveURL(/chats\//);
+  await expect(author.getByText('Group chat')).toBeVisible();
+  await author.getByRole('button', { name: 'Manage people' }).click();
   const sheet = author.getByRole('dialog');
   await expect(sheet.getByRole('checkbox', { name: '@bob' })).toBeVisible();
   await expect(sheet.getByRole('checkbox', { name: '@cara' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Open group chat' })).toHaveCount(0);
   await sheet.getByRole('checkbox', { name: '@bob' }).check();
   await sheet.getByRole('button', { name: 'Save group' }).click();
-  await expect(author).toHaveURL(/chats\//);
-  await expect(author.getByText('Group chat')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(author.getByRole('link', { name: '@bob' })).toBeVisible();
 
   const plan = 'Plan: cake at the market, 9pm.';
   await author.getByPlaceholder('Write a message…').fill(plan);

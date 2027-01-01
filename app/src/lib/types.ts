@@ -49,6 +49,7 @@ export interface ThreadSummary {
   post_id: string | null;
   post_excerpt: string | null;
   other_handle: string | null;
+  other_user_id: string | null;
   last_body: string | null;
   last_at: string | null;
   kind: ThreadKind;
@@ -62,6 +63,7 @@ export interface ThreadDetail {
   post_id: string | null;
   post_excerpt: string | null;
   other_handle: string | null;
+  other_user_id: string | null;
   kind: ThreadKind;
   member_count: number;
   members: ThreadMember[];

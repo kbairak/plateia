@@ -168,12 +168,16 @@ export const api = {
     limit?: number;
     cursor?: string | null;
     role?: ThreadRole | null;
+    postId?: string | null;
+    userId?: string | null;
   }): Promise<Page<ThreadSummary>> => {
     const limit = opts?.limit ?? PAGE_SIZE;
     const rows = await rpc<Array<WithCursor<ThreadSummary>>>('get_my_threads', {
       p_limit: limit,
       p_cursor: opts?.cursor ?? null,
       p_role: opts?.role ?? null,
+      p_post_id: opts?.postId ?? null,
+      p_user_id: opts?.userId ?? null,
     });
     return toPage(rows, limit);
   },
@@ -184,6 +188,8 @@ export const api = {
     notifyChatsChanged();
   },
   countUnreadThreads: () => rpc<number>('count_unread_threads'),
+  ensurePostGroup: (postId: string) =>
+    rpc<string>('ensure_post_group', { p_post_id: postId }),
   getPostGroupCandidates: (postId: string) =>
     rpc<GroupCandidate[]>('get_post_group_candidates', { p_post_id: postId }),
   syncPostGroupMembers: async (postId: string, userIds: string[]) => {
