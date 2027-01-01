@@ -13,8 +13,7 @@ import { LanguagePicker } from '../components/LanguagePicker';
 import { SwipeCard } from '../components/deck/SwipeCard';
 import { SwipeHelpOverlay } from '../components/deck/SwipeHelpOverlay';
 import { PostList } from '../components/deck/PostList';
-import { ReportSheet } from '../components/deck/ReportSheet';
-import { Banner, Button, EmptyState, LoadMore, Segmented, Splash, Toggle } from '../components/ui';
+import { Banner, EmptyState, LoadMore, Segmented, Splash, Toggle } from '../components/ui';
 
 /** After this much deck inactivity, hint the swipe gesture (card view only). */
 const SWIPE_HELP_IDLE_MS = 15_000;
@@ -42,7 +41,6 @@ export default function Deck() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<PostCard | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [undoPost, setUndoPost] = useState<PostCard | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -242,7 +240,6 @@ export default function Deck() {
             posts={posts}
             onInterested={(p) => void decide(p, 'interested')}
             onSkip={(p) => void decide(p, 'skipped')}
-            onReport={setReport}
           />
           <LoadMore
             hasMore={cursorState.key === filterKey && cursorState.cursor !== null}
@@ -281,15 +278,8 @@ export default function Deck() {
               ♥
             </button>
           </div>
-          <div className="px-4 pb-4 pt-2">
-            <Button variant="ghost" className="w-full" onClick={() => setReport(top)}>
-              {t('deck.reportBlock')}
-            </Button>
-          </div>
         </>
       )}
-
-      <ReportSheet post={report} onClose={() => setReport(null)} onDone={(m) => { setToast(m); setUndoPost(null); void load(); }} />
 
       {toast && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-3.5 py-2.5 text-[13px] text-white shadow-lg">

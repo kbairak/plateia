@@ -8,12 +8,10 @@ export function PostList({
   posts,
   onInterested,
   onSkip,
-  onReport,
 }: {
   posts: PostCard[];
   onInterested: (post: PostCard) => void;
   onSkip: (post: PostCard) => void;
-  onReport: (post: PostCard) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -31,9 +29,6 @@ export function PostList({
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onSkip(post)}>
               {t('postList.skip')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => onReport(post)}>
-              ⋯
             </Button>
           </div>
         </li>

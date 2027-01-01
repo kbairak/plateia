@@ -107,12 +107,6 @@ export default function ChatThread() {
         <div className="truncate text-[12px] text-slate-500">{detail.post_excerpt}</div>
       </div>
 
-      {detail.blocked && (
-        <div className="p-3">
-          <Banner kind="error">{t('chatThread.blockedBanner')}</Banner>
-        </div>
-      )}
-
       <div className="flex-1 space-y-2.5 overflow-auto p-4">
         {messages.length === 0 && (
           <p className="mt-6 text-center text-[13px] text-slate-400">
@@ -144,11 +138,11 @@ export default function ChatThread() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') void send();
           }}
-          disabled={detail.blocked || sending}
-          placeholder={detail.blocked ? t('chatThread.blockedPlaceholder') : t('chatThread.placeholder')}
+          disabled={sending}
+          placeholder={t('chatThread.placeholder')}
           className="flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-teal-600 disabled:bg-slate-100"
         />
-        <Button onClick={() => void send()} disabled={detail.blocked || sending}>
+        <Button onClick={() => void send()} disabled={sending}>
           {t('chatThread.send')}
         </Button>
       </div>

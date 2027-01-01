@@ -206,7 +206,6 @@ export default function Chats() {
                       {thread.post_excerpt}
                     </p>
                   )}
-                  {thread.blocked && <p className="mt-1 text-[12px] font-semibold text-red-600">{t('chats.blocked')}</p>}
                 </button>
               </li>
             ))}

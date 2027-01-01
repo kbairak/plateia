@@ -44,7 +44,6 @@ export interface ThreadSummary {
   other_handle: string | null;
   last_body: string | null;
   last_at: string | null;
-  blocked: boolean;
   unread: boolean;
   my_role: ThreadRole;
 }
@@ -54,7 +53,6 @@ export interface ThreadDetail {
   post_id: string | null;
   post_excerpt: string | null;
   other_handle: string | null;
-  blocked: boolean;
 }
 
 export interface Message {
