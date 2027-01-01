@@ -190,8 +190,11 @@ export const api = {
   countUnreadThreads: () => rpc<number>('count_unread_threads'),
   ensurePostGroup: (postId: string) =>
     rpc<string>('ensure_post_group', { p_post_id: postId }),
-  addPeerToPostGroup: (threadId: string) =>
-    rpc<string>('add_peer_to_post_group', { p_thread_id: threadId }),
+  addPeerToPostGroup: async (threadId: string) => {
+    const groupThreadId = await rpc<string>('add_peer_to_post_group', { p_thread_id: threadId });
+    notifyChatsChanged();
+    return groupThreadId;
+  },
   getPostGroupCandidates: (postId: string) =>
     rpc<GroupCandidate[]>('get_post_group_candidates', { p_post_id: postId }),
   syncPostGroupMembers: async (postId: string, userIds: string[]) => {

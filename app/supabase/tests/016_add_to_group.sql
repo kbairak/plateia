@@ -2,7 +2,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET local search_path = extensions, public;
 SELECT
-  plan(9);
+  plan(11);
 SELECT
   set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
 CREATE temp TABLE target AS
@@ -115,6 +115,38 @@ SELECT
             id
           FROM direct))),
       'button hides after peer is added');
+SELECT
+  is((
+      SELECT
+        count(*)::int
+      FROM
+        public.get_my_threads(30, NULL, NULL, NULL, NULL)
+      WHERE
+        thread_id =(
+          SELECT
+            id
+          FROM
+            grp)),
+        1,
+        'group appears in the author chat list before messages');
+SELECT
+  set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', TRUE);
+SELECT
+  is((
+      SELECT
+        count(*)::int
+      FROM
+        public.get_my_threads(30, NULL, NULL, NULL, NULL)
+      WHERE
+        thread_id =(
+          SELECT
+            id
+          FROM
+            grp)),
+        1,
+        'group appears in the added peer chat list before messages');
+SELECT
+  set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', TRUE);
 SELECT
   is(public.add_peer_to_post_group((
       SELECT

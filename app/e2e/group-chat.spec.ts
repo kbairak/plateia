@@ -49,21 +49,24 @@ test('post author adds a subset of chatters to the post group chat', async ({ br
   // A non-author never sees the add action in a direct chat.
   await expect(bob.getByRole('button', { name: 'Add to group chat' })).toHaveCount(0);
 
-  // Author adds Bob from the direct chat header.
+  // Author adds Bob from the direct chat header and lands in the new group.
   await author.getByRole('link', { name: 'Chats' }).click();
   await author.getByText('I can bring plates.').click();
   await expect(author).toHaveURL(/chats\//);
   await expect(author.getByRole('button', { name: 'Add to group chat' })).toBeVisible();
   await author.getByRole('button', { name: 'Add to group chat' }).click();
-  await expect(author.getByText('Added to group chat.')).toBeVisible();
-  await expect(author.getByRole('button', { name: 'Add to group chat' })).toHaveCount(0);
-
-  // The group screen opens the same group; Manage people stays a pure picker.
-  await author.getByRole('link', { name: 'My posts' }).click();
-  await author.getByRole('button', { name: 'Group chat' }).click();
   await expect(author).toHaveURL(/chats\//);
   await expect(author.getByText('Group chat')).toBeVisible();
   await expect(author.getByRole('link', { name: '@bob' })).toBeVisible();
+
+  // The group is already listed in Chats before any message is sent.
+  await author.getByRole('link', { name: 'Chats' }).click();
+  const authorGroupRow = author.getByRole('button', { name: /Group chat/ });
+  await expect(authorGroupRow).toBeVisible();
+  await expect(authorGroupRow).toContainText('2 people');
+  await authorGroupRow.click();
+
+  // Manage people stays a pure picker.
   await author.getByRole('button', { name: 'Manage people' }).click();
   const sheet = author.getByRole('dialog');
   await expect(sheet.getByRole('checkbox', { name: '@bob' })).toBeChecked();
