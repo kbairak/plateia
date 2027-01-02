@@ -66,7 +66,7 @@ export default function ChatThread() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `thread_id=eq.${threadId}` },
         (payload) => {
-          const row = payload.new as Message;
+          const row = { ...(payload.new as Omit<Message, 'moderation_hidden'>), moderation_hidden: false };
           setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
           // The other person's handle is revealed the moment they reply (get_thread
           // returns it only after they have sent a message), so refetch the detail.
@@ -421,12 +421,16 @@ export default function ChatThread() {
               <div className="flex min-w-0 items-end gap-1.5">
                 <div
                   className={`min-w-0 break-words rounded-2xl border px-3 py-2 text-[15px] ${
-                    mine ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white'
+                    message.moderation_hidden
+                      ? 'border-slate-200 bg-slate-100 italic text-slate-500'
+                      : mine
+                        ? 'border-teal-700 bg-teal-700 text-white'
+                        : 'border-slate-200 bg-white'
                   }`}
                 >
-                  {message.body}
+                  {message.moderation_hidden ? t('chatThread.messageRemoved') : message.body}
                 </div>
-                {!mine && (
+                {!mine && !message.moderation_hidden && (
                   <button
                     type="button"
                     aria-label={t('report.action')}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import {
   DEV_LOGIN_PATH,
+  DEV_USERS_PATH,
   createDevLoginHandler,
   localSupabaseUrl,
   type DevLoginConfig,
@@ -143,5 +144,99 @@ describe('dev login endpoint', () => {
     });
     const response = await fetch(`${baseUrl}/some-other-path`);
     expect(response.status).toBe(404);
+  });
+
+  it('lists sorted profile users with emails from local Supabase', async () => {
+    let adminPage = 0;
+    const seenAuthHeaders: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const headers = init?.headers as Record<string, string> | undefined;
+      if (url.includes('/auth/v1/admin/users?')) {
+        adminPage += 1;
+        seenAuthHeaders.push(headers?.authorization ?? '');
+        if (adminPage === 1) {
+          return new Response(
+            JSON.stringify({
+              users: [
+                { id: 'u2', email: 'zoe@example.com' },
+                { id: 'u1', email: 'alice@example.com' },
+                { id: 'u3', email: '' },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ users: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.includes('/rest/v1/profiles')) {
+        return new Response(
+          JSON.stringify([
+            { id: 'u2', handle: 'zoe' },
+            { id: 'u1', handle: 'alice' },
+            { id: 'missing', handle: 'ghost' },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    };
+    const { baseUrl } = await startHandler({
+      supabaseUrl: 'http://127.0.0.1:54321',
+      serviceRoleKey: 'local-service-key',
+      fetchImpl,
+    });
+    const response = await fetch(`${baseUrl}${DEV_USERS_PATH}`, {
+      headers: { origin: baseUrl },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      users: [
+        { email: 'alice@example.com', handle: 'alice' },
+        { email: 'zoe@example.com', handle: 'zoe' },
+      ],
+    });
+    expect(seenAuthHeaders.every((value) => value === 'Bearer local-service-key')).toBe(true);
+  });
+
+  it('rejects cross-origin and non-GET dev user requests', async () => {
+    const { baseUrl } = await startHandler({
+      supabaseUrl: 'http://127.0.0.1:54321',
+      serviceRoleKey: 'local-service-key',
+      fetchImpl: async () => {
+        throw new Error('should not call Supabase');
+      },
+    });
+    const crossOrigin = await fetch(`${baseUrl}${DEV_USERS_PATH}`, {
+      headers: { origin: 'https://evil.example' },
+    });
+    expect(crossOrigin.status).toBe(403);
+    const post = await fetch(`${baseUrl}${DEV_USERS_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: baseUrl },
+      body: '{}',
+    });
+    expect(post.status).toBe(405);
+  });
+
+  it('returns 502 when local profile lookup fails', async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      if (String(input).includes('/auth/v1/admin/users?')) {
+        return new Response(JSON.stringify({ users: [] }), { status: 200 });
+      }
+      return new Response('nope', { status: 500 });
+    };
+    const { baseUrl } = await startHandler({
+      supabaseUrl: 'http://127.0.0.1:54321',
+      serviceRoleKey: 'local-service-key',
+      fetchImpl,
+    });
+    const response = await fetch(`${baseUrl}${DEV_USERS_PATH}`, {
+      headers: { origin: baseUrl },
+    });
+    expect(response.status).toBe(502);
   });
 });

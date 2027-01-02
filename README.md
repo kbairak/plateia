@@ -122,8 +122,10 @@ Open **<http://localhost:5178>**.
 - **Passwordless dev login (local only):** set `VITE_DEV_LOGIN=true` in `app/.env.local` and
   restart `npm run dev`. Enter an email on `/login`; the account is created if needed and you go
   straight to onboarding or the deck. It uses the local Supabase service role from `.env.local`,
-  refuses non-local Supabase URLs, and its endpoint exists only under the Vite dev server. Set the
-  flag to `false` (or remove it) and restart to turn it off. Never set it in CI/production.
+  refuses non-local Supabase URLs, and its endpoint exists only under the Vite dev server. With the
+  flag enabled, a dev-only top banner lets you switch between local profile handles by signing out
+  and back in as the selected user. Set the flag to `false` (or remove it) and restart to turn both
+  off. Never set it in CI/production.
 
 - **Email code:** enter any email on the login screen, then read the 6-digit code in **Mailpit** at
   <http://127.0.0.1:54324> and type it in. Sign-in is **code-only by design** — an emailed _link_
@@ -345,9 +347,9 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 
 `/moderation` is a hidden, unlinked, desktop-focused, English-only triage view for open post and
 message report cycles. Moderators can dismiss or mark actioned open cycles and hide/restore reported
-posts; every action is audited atomically and re-checks the private `public.moderation_allowlist`
-table (RLS enabled, no client policies or table privileges). Revocation takes effect on the next
-request.
+posts and messages; every action is audited atomically and re-checks the private
+`public.moderation_allowlist` table (RLS enabled, no client policies or table privileges).
+Revocation takes effect on the next request.
 
 Grant or revoke access manually in SQL (Studio SQL editor, local or hosted):
 
@@ -384,6 +386,10 @@ SELECT public.moderator_resolve_report_cycle('<report-cycle-uuid>', 'dismissed')
 -- Hide or restore a report-linked post. Restoration after a cycle has been resolved is done here.
 SELECT public.moderator_set_post_hidden('<post-uuid>', TRUE);
 SELECT public.moderator_set_post_hidden('<post-uuid>', FALSE);
+
+-- Hide or restore a report-linked message. Hidden bodies are redacted for all normal participants.
+SELECT public.moderator_set_message_hidden('<message-uuid>', TRUE);
+SELECT public.moderator_set_message_hidden('<message-uuid>', FALSE);
 COMMIT;
 ```
 

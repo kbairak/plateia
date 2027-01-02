@@ -2,6 +2,7 @@ import { supabase } from './supabase/client';
 import type {
   ActiveBlock,
   GroupCandidate,
+  Message,
   ModerationReportCycle,
   ModerationReportCycleRow,
   ModerationResolution,
@@ -233,16 +234,8 @@ export const api = {
     await rpc<void>('reopen_thread', { p_thread_id: threadId });
     notifyChatsChanged();
   },
-  getMessages: async (threadId: string) => {
-    const { data, error } = await supabase
-      .from('messages')
-      .select('id, thread_id, sender_id, body, created_at')
-      .eq('thread_id', threadId)
-      .order('created_at', { ascending: true })
-      .limit(200);
-    if (error) throw new ApiError(error.message);
-    return data ?? [];
-  },
+  getMessages: (threadId: string) =>
+    rpc<Message[]>('get_thread_messages', { p_thread_id: threadId }),
   sendMessage: async (threadId: string, senderId: string, body: string) => {
     const { data, error } = await supabase
       .from('messages')
@@ -250,7 +243,7 @@ export const api = {
       .select('id, thread_id, sender_id, body, created_at')
       .single();
     if (error) throw new ApiError(error.message);
-    return data;
+    return { ...data, moderation_hidden: false } as Message;
   },
 
   // notifications ------------------------------------------------------------
@@ -316,6 +309,11 @@ export const api = {
     }),
   setModerationPostHidden: (postId: string, hidden: boolean) =>
     moderationRpc<void>('moderator_set_post_hidden', { p_post_id: postId, p_hidden: hidden }),
+  setModerationMessageHidden: (messageId: string, hidden: boolean) =>
+    moderationRpc<void>('moderator_set_message_hidden', {
+      p_message_id: messageId,
+      p_hidden: hidden,
+    }),
 
   // account ------------------------------------------------------------------
   deleteMyAccount: () => rpc<void>('delete_my_account'),

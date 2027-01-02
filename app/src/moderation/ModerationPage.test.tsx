@@ -16,6 +16,7 @@ vi.mock('../lib/api', async () => {
       getModerationReportCycles: vi.fn(),
       resolveModerationReportCycle: vi.fn(),
       setModerationPostHidden: vi.fn(),
+      setModerationMessageHidden: vi.fn(),
     },
   };
 });
@@ -27,6 +28,7 @@ vi.mock('../pages/NotFound', () => ({
 const getCycles = vi.mocked(api.getModerationReportCycles);
 const resolveCycle = vi.mocked(api.resolveModerationReportCycle);
 const setPostHidden = vi.mocked(api.setModerationPostHidden);
+const setMessageHidden = vi.mocked(api.setModerationMessageHidden);
 
 const postCycle: ModerationReportCycle = {
   cycle_id: 'cycle-post',
@@ -74,6 +76,7 @@ const messageCycle: ModerationReportCycle = {
   message: {
     thread_id: 'thread-1',
     post_excerpt: 'Linked post excerpt',
+    moderation_hidden: false,
     messages: [
       {
         id: 'm-before',
@@ -81,6 +84,7 @@ const messageCycle: ModerationReportCycle = {
         sender_handle: 'alice',
         created_at: '2027-01-02T09:00:00Z',
         is_reported: false,
+        moderation_hidden: false,
       },
       {
         id: 'm-target',
@@ -88,6 +92,7 @@ const messageCycle: ModerationReportCycle = {
         sender_handle: 'bob',
         created_at: '2027-01-02T09:01:00Z',
         is_reported: true,
+        moderation_hidden: false,
       },
       {
         id: 'm-after',
@@ -95,6 +100,7 @@ const messageCycle: ModerationReportCycle = {
         sender_handle: 'alice',
         created_at: '2027-01-02T09:02:00Z',
         is_reported: false,
+        moderation_hidden: false,
       },
     ],
   },
@@ -225,6 +231,65 @@ describe('ModerationPage', () => {
     expect(await screen.findByTestId('not-found')).toBeInTheDocument();
     expect(screen.queryByText('Report inbox')).not.toBeInTheDocument();
     expect(screen.queryByText('Reported post body')).not.toBeInTheDocument();
+  });
+
+  it('confirms message hide/restore and refreshes server state', async () => {
+    const user = userEvent.setup();
+    const hiddenMessageCycle: ModerationReportCycle = {
+      ...messageCycle,
+      target_kind: 'message',
+      post: null,
+      message: {
+        ...messageCycle.message!,
+        moderation_hidden: true,
+        messages: messageCycle.message!.messages.map((message) => ({
+          ...message,
+          moderation_hidden: message.is_reported ? true : message.moderation_hidden,
+        })),
+      },
+    };
+    getCycles.mockResolvedValueOnce({ rows: [messageCycle], nextCursor: null });
+    setMessageHidden.mockResolvedValueOnce(undefined);
+    getCycles.mockResolvedValueOnce({ rows: [hiddenMessageCycle], nextCursor: null });
+    setMessageHidden.mockResolvedValueOnce(undefined);
+    getCycles.mockResolvedValueOnce({ rows: [messageCycle], nextCursor: null });
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Message report/i }));
+    expect(screen.getByText('Visible')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Hide message' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Hide this message?')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Hide message' }));
+    await waitFor(() => expect(setMessageHidden).toHaveBeenCalledWith('message-target', true));
+    expect((await screen.findAllByText('Hidden by moderation')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Restore message' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Restore message' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Restore this message?')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Restore message' }));
+    await waitFor(() => expect(setMessageHidden).toHaveBeenLastCalledWith('message-target', false));
+    expect(await screen.findByText('Visible')).toBeInTheDocument();
+  });
+
+  it('shows message-specific inline errors', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValue({ rows: [messageCycle], nextCursor: null });
+    setMessageHidden.mockRejectedValueOnce(new Error('message_not_report_linked'));
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Message report/i }));
+    await user.click(screen.getByRole('button', { name: 'Hide message' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Hide message' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This message is no longer linked to a report cycle.',
+    );
   });
 
   it('confirms hide/restore and refreshes server-backed visibility', async () => {

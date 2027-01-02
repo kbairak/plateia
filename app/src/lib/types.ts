@@ -68,6 +68,7 @@ export interface ThreadSummary {
   other_blocked: boolean;
   my_status: 'active' | 'left';
   chat_closed: boolean;
+  last_message_moderation_hidden: boolean;
 }
 
 export interface ThreadDetail {
@@ -105,8 +106,9 @@ export interface Message {
   id: string;
   thread_id: string;
   sender_id: string;
-  body: string;
+  body: string | null;
   created_at: string;
+  moderation_hidden: boolean;
 }
 
 export interface MyPost {
@@ -157,11 +159,13 @@ export interface ModerationContextMessage {
   sender_handle: string | null;
   created_at: string;
   is_reported: boolean;
+  moderation_hidden: boolean;
 }
 
 export interface ModerationMessageTarget {
   thread_id: string;
   post_excerpt: string | null;
+  moderation_hidden: boolean;
   messages: ModerationContextMessage[];
 }
 

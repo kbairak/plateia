@@ -4,7 +4,9 @@ export type ModerationActionKind =
   | 'dismiss'
   | 'actioned'
   | 'hide-post'
-  | 'restore-post';
+  | 'restore-post'
+  | 'hide-message'
+  | 'restore-message';
 
 export function ModerationConfirmDialog({
   title,

@@ -159,7 +159,12 @@ export function ModerationCycleCard({
               <h3 id={`${detailId}-message`} className="text-sm font-bold text-slate-900">
                 Reported message context
               </h3>
-              <p className="mt-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
+              <dl className="mt-2">
+                <DetailRow label="Moderation">
+                  {cycle.message.moderation_hidden ? 'Hidden by moderation' : 'Visible'}
+                </DetailRow>
+              </dl>
+              <p className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">
                 <span className="font-semibold text-slate-900">Linked post: </span>
                 {cycle.message.post_excerpt ?? 'Linked post unavailable'}
               </p>
@@ -181,6 +186,11 @@ export function ModerationCycleCard({
                       {message.is_reported && (
                         <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-900">
                           Reported message
+                        </span>
+                      )}
+                      {message.moderation_hidden && (
+                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-red-900">
+                          Hidden by moderation
                         </span>
                       )}
                     </div>
@@ -208,6 +218,20 @@ export function ModerationCycleCard({
                   className="rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {cycle.post.moderation_hidden ? 'Restore post' : 'Hide post'}
+                </button>
+              )}
+              {cycle.target_kind === 'message' && (
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={() =>
+                    onRequestAction(
+                      cycle.message.moderation_hidden ? 'restore-message' : 'hide-message',
+                    )
+                  }
+                  className="rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {cycle.message.moderation_hidden ? 'Restore message' : 'Hide message'}
                 </button>
               )}
               <button

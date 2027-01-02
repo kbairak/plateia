@@ -2,8 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
 export const DEV_LOGIN_PATH = '/__dev-login';
+export const DEV_USERS_PATH = '/__dev-users';
 
 const MAX_BODY_BYTES = 4 * 1024;
+
+export interface DevUser {
+  email: string;
+  handle: string;
+}
 
 export interface DevLoginConfig {
   supabaseUrl: string;
@@ -52,6 +58,20 @@ function isAllowedOrigin(origin: string | undefined, host: string | undefined): 
   } catch {
     return false;
   }
+}
+
+function isAllowedDevReadRequest(req: IncomingMessage): boolean {
+  const host = req.headers.host;
+  if (!host) return false;
+  try {
+    if (!isLoopbackHostname(new URL(`http://${host}`).hostname)) return false;
+  } catch {
+    return false;
+  }
+  const origin = req.headers.origin;
+  if (origin) return isAllowedOrigin(origin, host);
+  const fetchSite = req.headers['sec-fetch-site'];
+  return fetchSite === undefined || fetchSite === 'same-origin' || fetchSite === 'none';
 }
 
 /**
@@ -115,6 +135,66 @@ type DevLoginToken = {
   verificationType: 'magiclink' | 'signup';
 };
 
+type AdminConfig = Required<Pick<DevLoginConfig, 'supabaseUrl' | 'serviceRoleKey'>> & {
+  fetchImpl: typeof fetch;
+};
+
+async function fetchLocalDevUsers(config: AdminConfig): Promise<DevUser[]> {
+  const headers = {
+    apikey: config.serviceRoleKey,
+    authorization: `Bearer ${config.serviceRoleKey}`,
+  };
+  const usersById = new Map<string, string>();
+  let page = 1;
+  while (page <= 1000) {
+    const response = await config.fetchImpl(
+      `${config.supabaseUrl}/auth/v1/admin/users?page=${page}&per_page=1000`,
+      { headers },
+    );
+    if (!response.ok) {
+      throw new Error(`Local Supabase admin API returned HTTP ${response.status}`);
+    }
+    const data = (await response.json()) as { users?: unknown };
+    if (!Array.isArray(data.users)) {
+      throw new Error('Local Supabase admin API returned invalid users payload');
+    }
+    const chunk = data.users;
+    let newIds = 0;
+    for (const rawUser of chunk) {
+      if (!rawUser || typeof rawUser !== 'object') continue;
+      const user = rawUser as { id?: unknown; email?: unknown };
+      if (typeof user.id !== 'string' || typeof user.email !== 'string' || !user.email) continue;
+      if (!usersById.has(user.id)) newIds += 1;
+      usersById.set(user.id, user.email);
+    }
+    if (chunk.length === 0 || newIds === 0) break;
+    page += 1;
+  }
+
+  const profileResponse = await config.fetchImpl(
+    `${config.supabaseUrl}/rest/v1/profiles?select=id,handle&order=handle.asc`,
+    { headers: { ...headers, accept: 'application/json' } },
+  );
+  if (!profileResponse.ok) {
+    throw new Error(`Local Supabase profiles API returned HTTP ${profileResponse.status}`);
+  }
+  const rawProfiles = (await profileResponse.json()) as unknown;
+  if (!Array.isArray(rawProfiles)) {
+    throw new Error('Local Supabase profiles API returned invalid payload');
+  }
+  const users: DevUser[] = [];
+  for (const rawProfile of rawProfiles) {
+    if (!rawProfile || typeof rawProfile !== 'object') continue;
+    const profile = rawProfile as { id?: unknown; handle?: unknown };
+    if (typeof profile.id !== 'string' || typeof profile.handle !== 'string') continue;
+    const email = usersById.get(profile.id);
+    if (!email) continue;
+    users.push({ email, handle: profile.handle });
+  }
+  users.sort((a, b) => a.handle.localeCompare(b.handle, undefined, { sensitivity: 'base' }));
+  return users;
+}
+
 function adminGenerateLink(
   config: Required<Pick<DevLoginConfig, 'supabaseUrl' | 'serviceRoleKey'>> & {
     fetchImpl: typeof fetch;
@@ -173,7 +253,7 @@ export function createDevLoginHandler(config: DevLoginConfig) {
 
   return (req: IncomingMessage, res: ServerResponse, next: Next): void => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    if (pathname !== DEV_LOGIN_PATH) {
+    if (pathname !== DEV_LOGIN_PATH && pathname !== DEV_USERS_PATH) {
       next();
       return;
     }
@@ -181,6 +261,26 @@ export function createDevLoginHandler(config: DevLoginConfig) {
     void (async () => {
       if (!isLoopbackAddress(req.socket.remoteAddress)) {
         sendJson(res, 403, { error: 'Dev login is only available on loopback' });
+        return;
+      }
+      if (pathname === DEV_USERS_PATH) {
+        if (req.method !== 'GET') {
+          res.setHeader('allow', 'GET');
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        if (!isAllowedDevReadRequest(req)) {
+          sendJson(res, 403, { error: 'Dev users require the local app origin' });
+          return;
+        }
+        try {
+          const users = await fetchLocalDevUsers(adminConfig);
+          sendJson(res, 200, { users });
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : 'Could not reach local Supabase';
+          sendJson(res, 502, { error: message });
+        }
         return;
       }
       if (req.method !== 'POST') {

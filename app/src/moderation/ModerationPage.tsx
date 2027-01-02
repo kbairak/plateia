@@ -52,6 +52,20 @@ function actionCopy(action: ModerationActionKind): {
           'Restore this post to its normal visibility? Its lifecycle status, expiry, and report cycles stay unchanged.',
         confirmLabel: 'Restore post',
       };
+    case 'hide-message':
+      return {
+        title: 'Hide this message?',
+        description:
+          'Hide this message from participants? Existing chats keep working. The report cycle stays open.',
+        confirmLabel: 'Hide message',
+      };
+    case 'restore-message':
+      return {
+        title: 'Restore this message?',
+        description:
+          'Restore this message to participants? Its thread and report cycles stay unchanged.',
+        confirmLabel: 'Restore message',
+      };
   }
 }
 
@@ -70,14 +84,24 @@ function actionErrorMessage(error: unknown, action: ModerationActionKind): strin
   if (text.includes('post_not_hidden')) {
     return 'This post is no longer hidden. Refresh to see the latest state.';
   }
+  if (text.includes('message_already_hidden')) {
+    return 'This message is already hidden. Refresh to see the latest state.';
+  }
+  if (text.includes('message_not_hidden')) {
+    return 'This message is no longer hidden. Refresh to see the latest state.';
+  }
   if (
     text.includes('report_cycle_unavailable') ||
-    text.includes('post_unavailable')
+    text.includes('post_unavailable') ||
+    text.includes('message_unavailable')
   ) {
-    return 'This report or post is no longer available.';
+    return 'This report or content is no longer available.';
   }
   if (text.includes('post_not_report_linked')) {
     return 'This post is no longer linked to a report cycle.';
+  }
+  if (text.includes('message_not_report_linked')) {
+    return 'This message is no longer linked to a report cycle.';
   }
   return 'The moderation action failed. Try again.';
 }
@@ -87,7 +111,9 @@ function isStaleActionError(error: unknown): boolean {
   return (
     text.includes('report_cycle_already_resolved') ||
     text.includes('post_already_hidden') ||
-    text.includes('post_not_hidden')
+    text.includes('post_not_hidden') ||
+    text.includes('message_already_hidden') ||
+    text.includes('message_not_hidden')
   );
 }
 
@@ -202,8 +228,12 @@ export default function ModerationPage() {
         await api.resolveModerationReportCycle(cycle.cycle_id, 'dismissed');
       } else if (action === 'actioned') {
         await api.resolveModerationReportCycle(cycle.cycle_id, 'actioned');
-      } else if (cycle.target_kind === 'post') {
-        await api.setModerationPostHidden(cycle.post.id, action === 'hide-post');
+      } else if (action === 'hide-post' || action === 'restore-post') {
+        if (cycle.target_kind === 'post') {
+          await api.setModerationPostHidden(cycle.post.id, action === 'hide-post');
+        }
+      } else if (cycle.target_kind === 'message') {
+        await api.setModerationMessageHidden(cycle.target_id, action === 'hide-message');
       }
       setConfirmState(null);
       setActionError(null);

@@ -8,7 +8,12 @@ import {
 } from './helpers/auth';
 
 test.use({ viewport: { width: 1440, height: 900 } });
-test.beforeAll(() => assertLocalSupabase());
+test.beforeAll(async () => {
+  assertLocalSupabase();
+  // Keep paginated inbox assertions deterministic across repeated local E2E runs.
+  const { error } = await createAdminClient().from('report_cycles').delete().not('id', 'is', null);
+  if (error) throw error;
+});
 
 interface TestUser {
   id: string;
@@ -114,6 +119,7 @@ async function seedMessageReport(input: {
   reporterId: string;
   tag: string;
   openedAt: string;
+  targetLatest?: boolean;
 }): Promise<{
   cycleId: string;
   threadId: string;
@@ -169,11 +175,17 @@ async function seedMessageReport(input: {
     { body: beforeBodies[0], minutes: -6 },
     { body: beforeBodies[1], minutes: -5 },
     { body: beforeBodies[2], minutes: -4 },
-    { body: targetBody, minutes: -3, id: targetId },
-    { body: afterBodies[0], minutes: -2 },
-    { body: afterBodies[1], minutes: -1 },
-    { body: afterBodies[2], minutes: 0 },
   ];
+  if (input.targetLatest) {
+    spec.push({ body: targetBody, minutes: 0, id: targetId });
+  } else {
+    spec.push(
+      { body: targetBody, minutes: -3, id: targetId },
+      { body: afterBodies[0], minutes: -2 },
+      { body: afterBodies[1], minutes: -1 },
+      { body: afterBodies[2], minutes: 0 },
+    );
+  }
   const rows = spec.map((item) => ({
     id: item.id ?? randomUUID(),
     thread_id: threadId,
@@ -276,6 +288,7 @@ test('moderator can inspect, copy, refresh, and loses access when revoked', asyn
   await expect(messageRow.getByText(`Linked post for message report ${tag}`)).toBeVisible();
   await expect(messageRow.getByRole('button', { name: 'Dismiss reports' })).toBeVisible();
   await expect(messageRow.getByRole('button', { name: 'Mark actioned' })).toBeVisible();
+  await expect(messageRow.getByRole('button', { name: 'Hide message' })).toBeVisible();
   await expect(messageRow.getByRole('button', { name: /hide post|restore post/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /ban|suspend|warning|email/i })).toHaveCount(0);
 
@@ -440,4 +453,79 @@ test('hidden post disappears for users, keeps existing chat writable, and restor
 
   await viewerCtx.close();
   await authorCtx.close();
+});
+
+test('hidden message shows tombstones in chat history and preview, then restores', async ({
+  browser,
+  page,
+}) => {
+  const moderator = await createUserWithProfile('moderator-hide-message');
+  const author = await createUserWithProfile('msg-hide-author');
+  const viewer = await createUserWithProfile('msg-hide-viewer');
+  const tag = randomUUID().slice(0, 8);
+  const messageReport = await seedMessageReport({
+    authorId: author.id,
+    reporterId: viewer.id,
+    tag,
+    openedAt: '2001-01-01T00:00:00Z',
+    targetLatest: true,
+  });
+  await addModerator(moderator.id);
+
+  const viewerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const viewerPage = await viewerCtx.newPage();
+  await signIn(viewerPage, viewer.email);
+  await viewerPage.goto(`/chats/${messageReport.threadId}`);
+  await expect(viewerPage.getByText(messageReport.targetBody)).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await signIn(page, moderator.email);
+  await page.goto('/moderation');
+  let row = page.locator('li').filter({ hasText: messageReport.cycleId }).first();
+  await row.locator('button[aria-expanded]').click();
+  await row.getByRole('button', { name: 'Hide message' }).click();
+  let dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Hide this message?');
+  await dialog.getByRole('button', { name: 'Hide message' }).click();
+  await expect(row.getByText('Hidden by moderation').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(row.getByRole('button', { name: 'Restore message' })).toBeVisible();
+
+  await viewerPage.reload();
+  const tombstone = viewerPage.getByText('Message removed by moderation');
+  await expect(tombstone).toBeVisible({ timeout: 15_000 });
+  await expect(viewerPage.getByText(messageReport.targetBody)).toHaveCount(0);
+  await expect(
+    tombstone.locator('xpath=..').getByRole('button', { name: 'Report' }),
+  ).toHaveCount(0);
+
+  await viewerPage.goto('/chats');
+  await expect(viewerPage.getByText('Message removed', { exact: true })).toBeVisible();
+  await expect(viewerPage.getByText(messageReport.targetBody)).toHaveCount(0);
+
+  await viewerPage.goto(`/chats/${messageReport.threadId}`);
+  const input = viewerPage.getByPlaceholder('Write a message…');
+  await expect(input).toBeEnabled();
+  await input.fill(`Message while hidden ${tag}`);
+  await viewerPage.getByRole('button', { name: 'Send' }).click();
+  await expect(viewerPage.getByText(`Message while hidden ${tag}`)).toBeVisible();
+
+  await page.goto('/moderation');
+  row = page.locator('li').filter({ hasText: messageReport.cycleId }).first();
+  await row.locator('button[aria-expanded]').click();
+  await row.getByRole('button', { name: 'Restore message' }).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Restore this message?');
+  await dialog.getByRole('button', { name: 'Restore message' }).click();
+  await expect(row.getByText('Visible')).toBeVisible({ timeout: 15_000 });
+
+  await viewerPage.reload();
+  await expect(viewerPage.getByText(messageReport.targetBody)).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(viewerPage.getByText('Message removed by moderation')).toHaveCount(0);
+
+  await viewerCtx.close();
 });

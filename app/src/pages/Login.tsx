@@ -9,6 +9,7 @@ import {
 } from '../lib/auth/pendingLogin';
 import { useAuth } from '../app/AuthProvider';
 import { devLoginEnabled } from '../lib/auth/devLogin';
+import { DEV_LOGIN_ERROR, DEV_LOGIN_HINT, DEV_SIGN_IN_LABEL } from '../dev/devCopy';
 import { Banner, Button, TextField } from '../components/ui';
 
 /**
@@ -93,7 +94,7 @@ export default function Login() {
       if (err) throw err;
       clearPendingLogin(window.localStorage);
     } catch {
-      setError(t('login.errorDevSignIn'));
+      setError(DEV_LOGIN_ERROR);
     } finally {
       setBusy(false);
     }
@@ -172,9 +173,9 @@ export default function Login() {
           {devLoginEnabled && (
             <>
               <Button variant="ghost" onClick={() => void devSignIn()} disabled={busy}>
-                {t('login.devSignIn')}
+                {DEV_SIGN_IN_LABEL}
               </Button>
-              <p className="text-xs text-slate-400">{t('login.devHint')}</p>
+              <p className="text-xs text-slate-400">{DEV_LOGIN_HINT}</p>
             </>
           )}
         </div>

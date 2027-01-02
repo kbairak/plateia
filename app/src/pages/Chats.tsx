@@ -331,7 +331,9 @@ export default function Chats() {
                     {thread.last_at && <span className="shrink-0 text-[12px] text-slate-400">{relativeTime(thread.last_at, Date.now(), i18n.language)}</span>}
                   </div>
                   <p className={`truncate text-[13px] ${thread.unread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>
-                    {thread.last_body ?? t('chats.sayHello')}
+                    {thread.last_message_moderation_hidden
+                      ? t('chats.messageRemoved')
+                      : thread.last_body ?? t('chats.sayHello')}
                   </p>
                   {thread.post_unavailable ? (
                     <p className="mt-0.5 truncate text-[12px] text-slate-400">{t('chats.postUnavailable')}</p>
