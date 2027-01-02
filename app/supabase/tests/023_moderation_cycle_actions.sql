@@ -45,11 +45,11 @@ SELECT
     FALSE,
     'authenticated cannot read moderation_actions');
 SELECT
-  is(has_function_privilege('anon', 'public.moderator_resolve_report_cycle(uuid,text)', 'EXECUTE'),
+  is(has_function_privilege('anon', 'public.moderator_resolve_report_cycle(uuid,text,boolean)', 'EXECUTE'),
     FALSE,
     'anon cannot execute resolve RPC');
 SELECT
-  is(has_function_privilege('authenticated', 'public.moderator_resolve_report_cycle(uuid,text)', 'EXECUTE'),
+  is(has_function_privilege('authenticated', 'public.moderator_resolve_report_cycle(uuid,text,boolean)', 'EXECUTE'),
     TRUE,
     'authenticated can execute resolve RPC');
 SELECT

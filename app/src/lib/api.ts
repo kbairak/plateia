@@ -4,6 +4,8 @@ import type {
   ActiveBlock,
   GroupCandidate,
   Message,
+  ModerationCycleStatusFilter,
+  ModerationEmailStatusFilter,
   ModerationReportCycle,
   ModerationReportCycleRow,
   ModerationResolution,
@@ -319,36 +321,75 @@ export const api = {
   // moderation ---------------------------------------------------------------
   getModerationReportCycles: async (
     cursor: string | null = null,
+    filters: {
+      cycleStatus?: ModerationCycleStatusFilter;
+      emailStatus?: ModerationEmailStatusFilter;
+    } = {},
   ): Promise<Page<ModerationReportCycle>> => {
+    const cycleStatus = filters.cycleStatus ?? 'open';
+    const emailStatus = filters.emailStatus ?? 'any';
     const rows = await moderationRpc<ModerationReportCycleRow[]>('get_moderation_report_cycles', {
       p_limit: PAGE_SIZE,
       p_cursor: cursor,
+      p_cycle_status: cycleStatus,
+      p_email_status: emailStatus,
     });
     return {
       rows: rows.map((row) => row.cycle),
       nextCursor: rows.length >= PAGE_SIZE ? (rows[rows.length - 1]?.row_cursor ?? null) : null,
     };
   },
-  resolveModerationReportCycle: (cycleId: string, outcome: ModerationResolution) =>
+  getModerationReportCycle: async (cycleId: string): Promise<ModerationReportCycle | null> => {
+    const rows = await moderationRpc<ModerationReportCycleRow[]>('get_moderation_report_cycles', {
+      p_limit: 1,
+      p_cursor: null,
+      p_cycle_status: 'all',
+      p_email_status: 'any',
+      p_cycle_id: cycleId,
+    });
+    return rows[0]?.cycle ?? null;
+  },
+  resolveModerationReportCycle: (
+    cycleId: string,
+    outcome: ModerationResolution,
+    emailReporters = false,
+  ) =>
     moderationRpc<void>('moderator_resolve_report_cycle', {
       p_cycle_id: cycleId,
       p_outcome: outcome,
+      p_email_reporters: emailReporters,
     }),
-  setModerationPostHidden: (postId: string, hidden: boolean) =>
-    moderationRpc<void>('moderator_set_post_hidden', { p_post_id: postId, p_hidden: hidden }),
-  setModerationMessageHidden: (messageId: string, hidden: boolean) =>
+  setModerationPostHidden: (postId: string, hidden: boolean, emailAuthor = false) =>
+    moderationRpc<void>('moderator_set_post_hidden', {
+      p_post_id: postId,
+      p_hidden: hidden,
+      p_email_author: emailAuthor,
+    }),
+  setModerationMessageHidden: (messageId: string, hidden: boolean, emailSender = false) =>
     moderationRpc<void>('moderator_set_message_hidden', {
       p_message_id: messageId,
       p_hidden: hidden,
+      p_email_sender: emailSender,
     }),
-  suspendModerationUser: (userId: string, days: number) =>
-    moderationRpc<void>('moderator_suspend_user', { p_user_id: userId, p_days: days }),
+  suspendModerationUser: (userId: string, days: number, emailUser = false) =>
+    moderationRpc<void>('moderator_suspend_user', {
+      p_user_id: userId,
+      p_days: days,
+      p_email_user: emailUser,
+    }),
   liftModerationSuspension: (userId: string) =>
     moderationRpc<void>('moderator_lift_suspension', { p_user_id: userId }),
-  banModerationUser: (userId: string) =>
-    moderationRpc<void>('moderator_ban_user', { p_user_id: userId }),
+  banModerationUser: (userId: string, emailUser = false) =>
+    moderationRpc<void>('moderator_ban_user', {
+      p_user_id: userId,
+      p_email_user: emailUser,
+    }),
   unbanModerationUser: (userId: string) =>
     moderationRpc<void>('moderator_unban_user', { p_user_id: userId }),
+  warnModerationUser: (cycleId: string) =>
+    moderationRpc<void>('moderator_warn_user', { p_cycle_id: cycleId }),
+  retryModerationEmail: (emailId: string) =>
+    moderationRpc<void>('moderator_retry_email', { p_email_id: emailId }),
 
   // account ------------------------------------------------------------------
   getMyAccountStanding: async (): Promise<AccountStandingInfo> => {

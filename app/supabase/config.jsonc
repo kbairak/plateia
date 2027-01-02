@@ -477,6 +477,9 @@
   "functions": {
     "push-dispatch": {
       "verify_jwt": false
+    },
+    "moderation-email-dispatch": {
+      "verify_jwt": false
     }
   },
 

@@ -4,6 +4,10 @@ import type { ModerationActionKind } from './ModerationConfirmDialog';
 import {
   formatModerationHandle,
   formatModerationTimestamp,
+  moderationEmailAttemptsLabel,
+  moderationEmailBadge,
+  moderationEmailKindLabel,
+  moderationEmailStatusLabel,
   moderationReasonLabel,
 } from './format';
 
@@ -63,15 +67,21 @@ export function ModerationCycleCard({
   actionsDisabled,
   onToggle,
   onRequestAction,
+  onRetryEmail,
+  retryingEmailId,
 }: {
   cycle: ModerationReportCycle;
   expanded: boolean;
   actionsDisabled: boolean;
   onToggle: () => void;
   onRequestAction: (action: ModerationActionKind) => void;
+  onRetryEmail: (emailId: string) => void;
+  retryingEmailId: string | null;
 }) {
   const detailId = `moderation-cycle-${cycle.cycle_id}`;
   const targetLabel = cycle.target_kind === 'post' ? 'Post report' : 'Message report';
+  const emailBadge = moderationEmailBadge(cycle.emails);
+  const hasWarning = cycle.emails.some((email) => email.kind === 'warning');
   const standingLabel =
     cycle.target_standing === 'banned'
       ? 'Banned'
@@ -102,6 +112,16 @@ export function ModerationCycleCard({
           <span className="text-sm text-slate-500">
             Opened {formatModerationTimestamp(cycle.opened_at)}
           </span>
+          {cycle.closed_at && cycle.resolution && (
+            <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-slate-700">
+              {cycle.resolution === 'dismissed' ? 'Dismissed' : 'Actioned'}
+            </span>
+          )}
+          {emailBadge && (
+            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-sky-900">
+              {emailBadge}
+            </span>
+          )}
           <span className="ml-auto text-xs font-bold uppercase tracking-wide text-slate-500">
             {expanded ? 'Collapse' : 'Expand'}
           </span>
@@ -118,6 +138,16 @@ export function ModerationCycleCard({
               <CopyableId label="Thread ID" value={cycle.message.thread_id} />
             )}
           </div>
+          {cycle.closed_at && cycle.resolution && (
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              <DetailRow label="Resolution">
+                {cycle.resolution === 'dismissed' ? 'Dismissed' : 'Actioned'}
+              </DetailRow>
+              <DetailRow label="Resolved">
+                {formatModerationTimestamp(cycle.closed_at)}
+              </DetailRow>
+            </dl>
+          )}
 
           <section className="mt-6" aria-labelledby={`${detailId}-reports`}>
             <h3 id={`${detailId}-reports`} className="text-sm font-bold text-slate-900">
@@ -297,23 +327,86 @@ export function ModerationCycleCard({
                   {cycle.message.moderation_hidden ? 'Restore message' : 'Hide message'}
                 </button>
               )}
-              <button
-                type="button"
-                disabled={actionsDisabled}
-                onClick={() => onRequestAction('dismiss')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Dismiss reports
-              </button>
-              <button
-                type="button"
-                disabled={actionsDisabled}
-                onClick={() => onRequestAction('actioned')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Mark actioned
-              </button>
+              {!hasWarning && (
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={() => onRequestAction('warn-user')}
+                  className="rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Warn user
+                </button>
+              )}
+              {cycle.closed_at === null && (
+                <>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('dismiss')}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Dismiss reports
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('actioned')}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Mark actioned
+                  </button>
+                </>
+              )}
             </div>
+          </section>
+
+          <section className="mt-6 border-t border-slate-200 pt-4" aria-labelledby={`${detailId}-emails`}>
+            <h3 id={`${detailId}-emails`} className="text-sm font-bold text-slate-900">
+              Emails
+            </h3>
+            {cycle.emails.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-600">No emails for this cycle.</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {cycle.emails.map((email) => (
+                  <li
+                    key={email.id}
+                    className="rounded-lg border border-slate-200 bg-white p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                      <span className="font-semibold text-slate-800">
+                        {formatModerationHandle(email.recipient_handle)}
+                      </span>
+                      <span>{moderationEmailKindLabel(email.kind)}</span>
+                      <span className="font-semibold text-slate-800">
+                        {moderationEmailStatusLabel(email.status)}
+                      </span>
+                      <span>{moderationEmailAttemptsLabel(email.attempts)}</span>
+                      <span>Queued {formatModerationTimestamp(email.queued_at)}</span>
+                      {email.last_attempt_at && (
+                        <span>Last attempt {formatModerationTimestamp(email.last_attempt_at)}</span>
+                      )}
+                      {email.accepted_at && (
+                        <span>Accepted {formatModerationTimestamp(email.accepted_at)}</span>
+                      )}
+                    </div>
+                    {email.last_error && (
+                      <p className="mt-2 break-words text-xs text-red-800">{email.last_error}</p>
+                    )}
+                    {email.status === 'failed' && (
+                      <button
+                        type="button"
+                        disabled={actionsDisabled || retryingEmailId === email.id}
+                        onClick={() => onRetryEmail(email.id)}
+                        className="mt-2 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-bold text-red-900 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {retryingEmailId === email.id ? 'Retrying…' : 'Retry'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
       )}

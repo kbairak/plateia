@@ -153,6 +153,7 @@ jobs:
         run: |
           supabase functions deploy --remote="$SUPABASE_PROJECT_REF" --yes --use-api
           supabase functions deploy push-dispatch --remote="$SUPABASE_PROJECT_REF" --yes --use-api --no-verify-jwt
+          supabase functions deploy moderation-email-dispatch --remote="$SUPABASE_PROJECT_REF" --yes --use-api --no-verify-jwt
       - name: Install Transifex CLI
         uses: transifex/cli-action@v2
         with:

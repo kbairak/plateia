@@ -11,7 +11,7 @@ NPM := npm --prefix $(APP)
 
 .DEFAULT_GOAL := help
 .PHONY: help install up dev dev-users build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
-        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve \
+        db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve test-functions \
         translations-push translations-pull translations-pull-reviewed translations-validate \
         landing-build landing-preview
 
@@ -67,13 +67,16 @@ test: ## Unit tests (Vitest)
 
 unit: test ## Alias for `test`
 
+test-functions: ## Edge Function handler tests (mocked provider)
+	$(NPM) run test:functions
+
 e2e: ## End-to-end tests (Playwright; needs the local stack)
 	$(NPM) run test:e2e
 
 translations-validate: ## Validate enabled translation catalogs
 	$(NPM) run i18n:validate
 
-check: lint lint-sql typecheck translations-validate test ## Lint + SQL format check + typecheck + i18n + unit tests
+check: lint lint-sql typecheck translations-validate test test-functions ## Lint + SQL format check + typecheck + i18n + unit + function tests
 
 translations-push: ## Validate and push English source catalogs to Transifex (needs TX_TOKEN)
 	$(NPM) run translations:push

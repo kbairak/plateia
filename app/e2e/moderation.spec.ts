@@ -11,7 +11,10 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeAll(async () => {
   assertLocalSupabase();
   // Keep paginated inbox assertions deterministic across repeated local E2E runs.
-  const { error } = await createAdminClient().from('report_cycles').delete().not('id', 'is', null);
+  const admin = createAdminClient();
+  const emailCleanup = await admin.from('moderation_emails').delete().not('id', 'is', null);
+  if (emailCleanup.error) throw emailCleanup.error;
+  const { error } = await admin.from('report_cycles').delete().not('id', 'is', null);
   if (error) throw error;
 });
 
@@ -292,7 +295,8 @@ test('moderator can inspect, copy, refresh, and loses access when revoked', asyn
   await expect(messageRow.getByRole('button', { name: /hide post|restore post/i })).toHaveCount(0);
   await expect(messageRow.getByRole('button', { name: 'Suspend account' })).toBeVisible();
   await expect(messageRow.getByRole('button', { name: 'Ban account' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /warning|email/i })).toHaveCount(0);
+  await expect(messageRow.getByRole('button', { name: 'Warn user' })).toBeVisible();
+  await expect(messageRow.getByText('No emails for this cycle.')).toBeVisible();
 
   const refreshedCycle = await seedPostReport({
     authorId: author.id,

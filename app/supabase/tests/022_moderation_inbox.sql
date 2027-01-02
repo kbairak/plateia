@@ -85,11 +85,11 @@ SELECT
     FALSE,
     'anon cannot select moderation_allowlist');
 SELECT
-  is(has_function_privilege('anon', 'public.get_moderation_report_cycles(integer,text)', 'EXECUTE'),
+  is(has_function_privilege('anon', 'public.get_moderation_report_cycles(integer,text,text,text,uuid)', 'EXECUTE'),
     FALSE,
     'anon cannot execute moderation RPC');
 SELECT
-  is(has_function_privilege('authenticated', 'public.get_moderation_report_cycles(integer,text)', 'EXECUTE'),
+  is(has_function_privilege('authenticated', 'public.get_moderation_report_cycles(integer,text,text,text,uuid)', 'EXECUTE'),
     TRUE,
     'authenticated can execute moderation RPC');
 SELECT

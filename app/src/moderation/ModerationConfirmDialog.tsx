@@ -10,7 +10,8 @@ export type ModerationActionKind =
   | 'suspend-user'
   | 'lift-suspension'
   | 'ban-user'
-  | 'unban-user';
+  | 'unban-user'
+  | 'warn-user';
 
 export function ModerationConfirmDialog({
   title,
@@ -19,6 +20,7 @@ export function ModerationConfirmDialog({
   busy,
   error,
   duration,
+  emailOption,
   onConfirm,
   onCancel,
 }: {
@@ -28,6 +30,7 @@ export function ModerationConfirmDialog({
   busy: boolean;
   error: string | null;
   duration?: { days: number; onChange: (days: number) => void };
+  emailOption?: { label: string; checked: boolean; onChange: (checked: boolean) => void };
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -85,6 +88,18 @@ export function ModerationConfirmDialog({
                 </option>
               ))}
             </select>
+          </label>
+        )}
+        {emailOption && (
+          <label className="mt-4 flex items-start gap-2 text-sm text-slate-800">
+            <input
+              type="checkbox"
+              checked={emailOption.checked}
+              disabled={busy}
+              onChange={(event) => emailOption.onChange(event.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-400 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:opacity-50"
+            />
+            <span>{emailOption.label}</span>
           </label>
         )}
         {error && (

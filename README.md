@@ -205,6 +205,8 @@ bulk via the `Remote` / `All` chips, or by pointing your profile at one of those
 | `VAPID_PUBLIC_KEY`          | Edge Function secret | Web Push VAPID public key (same value as `VITE_VAPID_PUBLIC_KEY`)                       |
 | `VAPID_PRIVATE_KEY`         | Edge Function secret | **Secret** Web Push VAPID private key; never commit                                     |
 | `VAPID_SUBJECT`             | Edge Function secret | VAPID contact subject, e.g. `mailto:noreply@getplateia.com`                             |
+| `MODERATION_EMAIL_DISPATCH_SECRET` | Edge Function secret | Internal shared secret for the moderation email worker                          |
+| `RESEND_API_KEY`            | Edge Function secret | **Secret** Resend API key; server-only, never bundled or committed                      |
 | `PORT`                      | server               | API port (default `8787`)                                                               |
 | `SUPABASE_SERVICE_ROLE_KEY` | **test/dev only**    | Local E2E helpers and passwordless dev login. Never ship or commit                      |
 
@@ -350,14 +352,24 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 
 ## Moderation inbox (internal)
 
-`/moderation` is a hidden, unlinked, desktop-focused, English-only triage view for open post and
-message report cycles. Moderators can dismiss or mark actioned open cycles, hide/restore reported
-posts and messages, and suspend/lift or ban/unban report-linked accounts; every action is audited
-atomically and re-checks the private `public.moderation_allowlist` table (RLS enabled, no client
-policies or table privileges). Revocation takes effect on the next request. Suspended and banned
-users are fully locked out of normal app data and see `/account-blocked` with their standing,
-access recheck, sign-out, and account deletion; restrictions do not automatically hide content or
-resolve report cycles.
+`/moderation` is a hidden, unlinked, desktop-focused, English-only triage view for post and message
+report cycles, defaulting to open cycles with cycle/email filters (All/Dismissed/Actioned and
+Needs attention/Failed/Accepted/No emails). Moderators can dismiss or mark actioned open cycles,
+hide/restore reported posts and messages, warn a target once per cycle, and suspend/lift or
+ban/unban report-linked accounts; every action is audited atomically and re-checks the private
+`public.moderation_allowlist` table (RLS enabled, no client policies or table privileges).
+Revocation takes effect on the next request. Suspended and banned users are fully locked out of
+normal app data and see `/account-blocked` with their standing, access recheck, sign-out, and
+account deletion; restrictions do not automatically hide content or resolve report cycles.
+
+Confirmations for Suspend, Ban, Hide post, Hide message, Dismiss, and Mark actioned include an
+**unchecked by default** option to queue an English plain-text email to the target or reporters.
+Restore, Lift suspension, and Unban never send email. Warn user is a standalone email action
+limited to once per report cycle (delivery retries reuse its outbox row). Every intended email is
+one private outbox row linked to its cycle and moderation action; cycle details show recipient
+handle, kind, status, attempts, latest error, timestamps, and Retry for failed rows. Email status
+stops at **Accepted** (Resend accepted the message), never "Delivered"; there are no delivery or
+bounce webhooks.
 
 Grant or revoke access manually in SQL (Studio SQL editor, local or hosted):
 
@@ -388,26 +400,64 @@ SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims =
   '{"sub":"<allowlisted-moderator-auth-user-uuid>","role":"authenticated"}';
 
--- Resolve an open report cycle ('dismissed' or 'actioned').
-SELECT public.moderator_resolve_report_cycle('<report-cycle-uuid>', 'dismissed');
+-- Resolve an open report cycle ('dismissed' or 'actioned'). Optional third flag emails reporters.
+SELECT public.moderator_resolve_report_cycle('<report-cycle-uuid>', 'dismissed', TRUE);
 
--- Hide or restore a report-linked post. Restoration after a cycle has been resolved is done here.
-SELECT public.moderator_set_post_hidden('<post-uuid>', TRUE);
+-- Hide or restore a report-linked post. Optional third flag emails the author (hide only).
+SELECT public.moderator_set_post_hidden('<post-uuid>', TRUE, TRUE);
 SELECT public.moderator_set_post_hidden('<post-uuid>', FALSE);
 
 -- Hide or restore a report-linked message. Hidden bodies are redacted for all normal participants.
-SELECT public.moderator_set_message_hidden('<message-uuid>', TRUE);
+SELECT public.moderator_set_message_hidden('<message-uuid>', TRUE, TRUE);
 SELECT public.moderator_set_message_hidden('<message-uuid>', FALSE);
 
 -- Restrict/unrestrict a report-linked author or message sender. Suspension is 1-30 days; ban is indefinite.
-SELECT public.moderator_suspend_user('<user-uuid>', 7);
+-- Optional final flag emails the target on suspend/ban only; lift/unban never email.
+SELECT public.moderator_suspend_user('<user-uuid>', 7, TRUE);
 SELECT public.moderator_lift_suspension('<user-uuid>');
-SELECT public.moderator_ban_user('<user-uuid>');
+SELECT public.moderator_ban_user('<user-uuid>', TRUE);
 SELECT public.moderator_unban_user('<user-uuid>');
+
+-- Standalone warning email, once per report cycle (open or resolved).
+SELECT public.moderator_warn_user('<report-cycle-uuid>');
+
+-- Retry a failed outbox email; requeues the same row/key without incrementing attempts.
+SELECT public.moderator_retry_email('<moderation-email-uuid>');
 -- Users can read their own standing while restricted:
 SELECT * FROM public.get_my_account_standing();
 COMMIT;
 ```
+
+### Moderation email delivery
+
+Moderation actions commit state, audit, and outbox intent atomically. A `pg_cron` job calls the
+internal `moderation-email-dispatch` Edge Function every minute via `pg_net` using Vault secrets;
+the worker claims queued rows with leases (`claim_moderation_email_batch`), resolves recipient
+addresses server-side, sends through Resend with a stable idempotency key, and records
+accepted/failed/cancelled status. Failed rows require manual Retry; stale `sending` leases become
+failed after five minutes. Sender is `Plateia <no-reply@getplateia.com>` with Reply-To
+`info@getplateia.com`.
+
+- **Local setup:** `make db-fresh` seeds local Vault `moderation_email_dispatch_url`
+  (`http://host.docker.internal:54321/functions/v1/moderation-email-dispatch`) and
+  `moderation_email_dispatch_secret` via `supabase/seeds/moderation_email_local.sql`. Put
+  `MODERATION_EMAIL_DISPATCH_SECRET=local-dev-moderation-email-dispatch-secret` and a test or empty
+  `RESEND_API_KEY` in `app/supabase/functions/.env`. With no Resend key the function returns 503
+  before claiming rows, so tests never send real mail.
+
+- **Hosted one-time setup:**
+  - From `app/`:
+    `npx supabase secrets set MODERATION_EMAIL_DISPATCH_SECRET=... RESEND_API_KEY=... --yes`
+    (`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by the Edge runtime).
+  - Create hosted Vault secrets
+    `moderation_email_dispatch_url = https://neyifepkwurnflvlzkpo.supabase.co/functions/v1/moderation-email-dispatch`
+    and `moderation_email_dispatch_secret` equal to `MODERATION_EMAIL_DISPATCH_SECRET`.
+  - Deploy with `npx supabase functions deploy moderation-email-dispatch --no-verify-jwt` (CI does
+    this too; the handler validates `x-moderation-email-secret` itself).
+
+- **Troubleshooting:** missing Vault entries make the cron enqueue a no-op; missing function
+  secrets make the worker return 503 before claiming. To roll back dispatch, disable the
+  `plateia_moderation_email_dispatch` cron job; queued rows and audit history are preserved.
 
 ---
 
@@ -419,7 +469,7 @@ No production Node host. Two static sites on Cloudflare Pages + Supabase backend
 getplateia.com       → landing_page/dist/ (static localized pages)
 app.getplateia.com   → app/dist/ (SPA + PWA)
 mail.getplateia.com  → email DNS (SPF/DKIM/DMARC)
-Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Edge Functions
+Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch + moderation-email-dispatch Edge Functions
 ```
 
 ### App — Cloudflare Pages
@@ -445,9 +495,10 @@ Supabase             → Auth / Postgres / Realtime / geocode + push-dispatch Ed
   `https://app.getplateia.com`.
 
 - Deploy the Edge Functions separately:
-  `npx supabase secrets set MAPBOX_SECRET_TOKEN=... PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=... --yes`
-  then `npx supabase functions deploy geocode` and
-  `npx supabase functions deploy push-dispatch --no-verify-jwt`.
+  `npx supabase secrets set MAPBOX_SECRET_TOKEN=... PUSH_DISPATCH_SECRET=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=... MODERATION_EMAIL_DISPATCH_SECRET=... RESEND_API_KEY=... --yes`
+  then `npx supabase functions deploy geocode`,
+  `npx supabase functions deploy push-dispatch --no-verify-jwt`, and
+  `npx supabase functions deploy moderation-email-dispatch --no-verify-jwt`.
 
 ### Landing — Cloudflare Pages
 
@@ -541,8 +592,8 @@ built-in SMTP is not for production.
 
 - Keep domain registration at Papaki and DNS at Cloudflare.
 
-- Keep Resend's sending records on `send.getplateia.com`; do not disturb them when changing root
-  MX.
+- Keep Resend's Forge sending records on `getplateia.com` (including its `send` and `rsend`
+  CNAMEs); do not disturb them when changing root MX.
 
 - Enable receiving on the verified `getplateia.com` domain, create a Resend Inbox for
   `info@getplateia.com`, and point root MX at Resend's receiving MX instead of the unused Papaki

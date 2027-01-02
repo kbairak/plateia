@@ -53,11 +53,11 @@ SELECT
     FALSE,
     'authenticated cannot read account_restrictions');
 SELECT
-  is(has_function_privilege('anon', 'public.moderator_suspend_user(uuid,integer)', 'EXECUTE'),
+  is(has_function_privilege('anon', 'public.moderator_suspend_user(uuid,integer,boolean)', 'EXECUTE'),
     FALSE,
     'anon cannot execute suspend RPC');
 SELECT
-  is(has_function_privilege('authenticated', 'public.moderator_suspend_user(uuid,integer)', 'EXECUTE'),
+  is(has_function_privilege('authenticated', 'public.moderator_suspend_user(uuid,integer,boolean)', 'EXECUTE'),
     TRUE,
     'authenticated can execute suspend RPC');
 SELECT

@@ -140,6 +140,23 @@ export interface AccountStandingInfo {
 
 export type ModerationTargetKind = 'post' | 'message';
 export type ModerationResolution = 'dismissed' | 'actioned';
+export type ModerationCycleStatusFilter = 'open' | 'all' | 'dismissed' | 'actioned';
+export type ModerationEmailStatusFilter = 'any' | 'attention' | 'failed' | 'accepted' | 'none';
+export type ModerationEmailStatus = 'queued' | 'sending' | 'accepted' | 'failed' | 'cancelled';
+export type ModerationEmailKind = 'warning' | 'author_action' | 'reporter_outcome';
+
+export interface ModerationEmail {
+  id: string;
+  kind: ModerationEmailKind;
+  recipient_handle: string | null;
+  status: ModerationEmailStatus;
+  attempts: number;
+  last_error: string | null;
+  queued_at: string;
+  last_attempt_at: string | null;
+  accepted_at: string | null;
+  created_at: string;
+}
 
 export interface ModerationReport {
   reporter_handle: string | null;
@@ -183,8 +200,11 @@ interface ModerationReportCycleBase {
   target_standing: AccountStanding;
   target_suspended_until: string | null;
   opened_at: string;
+  closed_at: string | null;
+  resolution: ModerationResolution | null;
   report_count: number;
   reports: ModerationReport[];
+  emails: ModerationEmail[];
 }
 
 export type ModerationReportCycle =

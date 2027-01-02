@@ -14,6 +14,7 @@ vi.mock('../lib/api', async () => {
     api: {
       ...actual.api,
       getModerationReportCycles: vi.fn(),
+      getModerationReportCycle: vi.fn(),
       resolveModerationReportCycle: vi.fn(),
       setModerationPostHidden: vi.fn(),
       setModerationMessageHidden: vi.fn(),
@@ -21,6 +22,8 @@ vi.mock('../lib/api', async () => {
       liftModerationSuspension: vi.fn(),
       banModerationUser: vi.fn(),
       unbanModerationUser: vi.fn(),
+      warnModerationUser: vi.fn(),
+      retryModerationEmail: vi.fn(),
     },
   };
 });
@@ -30,6 +33,7 @@ vi.mock('../pages/NotFound', () => ({
 }));
 
 const getCycles = vi.mocked(api.getModerationReportCycles);
+const getCycle = vi.mocked(api.getModerationReportCycle);
 const resolveCycle = vi.mocked(api.resolveModerationReportCycle);
 const setPostHidden = vi.mocked(api.setModerationPostHidden);
 const setMessageHidden = vi.mocked(api.setModerationMessageHidden);
@@ -37,6 +41,8 @@ const suspendUser = vi.mocked(api.suspendModerationUser);
 const liftSuspension = vi.mocked(api.liftModerationSuspension);
 const banUser = vi.mocked(api.banModerationUser);
 const unbanUser = vi.mocked(api.unbanModerationUser);
+const warnUser = vi.mocked(api.warnModerationUser);
+const retryEmail = vi.mocked(api.retryModerationEmail);
 
 const postCycle: ModerationReportCycle = {
   cycle_id: 'cycle-post',
@@ -46,6 +52,8 @@ const postCycle: ModerationReportCycle = {
   target_standing: 'active',
   target_suspended_until: null,
   opened_at: '2027-01-01T10:00:00Z',
+  closed_at: null,
+  resolution: null,
   report_count: 1,
   reports: [
     {
@@ -55,6 +63,7 @@ const postCycle: ModerationReportCycle = {
       created_at: '2027-01-01T10:05:00Z',
     },
   ],
+  emails: [],
   post: {
     id: 'post-1',
     text: 'Reported post body',
@@ -77,6 +86,8 @@ const messageCycle: ModerationReportCycle = {
   target_standing: 'active',
   target_suspended_until: null,
   opened_at: '2027-01-02T10:00:00Z',
+  closed_at: null,
+  resolution: null,
   report_count: 1,
   reports: [
     {
@@ -86,6 +97,7 @@ const messageCycle: ModerationReportCycle = {
       created_at: '2027-01-02T10:05:00Z',
     },
   ],
+  emails: [],
   post: null,
   message: {
     thread_id: 'thread-1',
@@ -182,7 +194,12 @@ describe('ModerationPage', () => {
     await screen.findByText('Report inbox');
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(getCycles).toHaveBeenLastCalledWith('cursor-1'));
+    await waitFor(() =>
+      expect(getCycles).toHaveBeenLastCalledWith('cursor-1', {
+        cycleStatus: 'open',
+        emailStatus: 'any',
+      }),
+    );
     expect(await screen.findByRole('button', { name: /Message report/i })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Post report/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
@@ -277,7 +294,9 @@ describe('ModerationPage', () => {
     let dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Hide this message?')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Hide message' }));
-    await waitFor(() => expect(setMessageHidden).toHaveBeenCalledWith('message-target', true));
+    await waitFor(() =>
+      expect(setMessageHidden).toHaveBeenCalledWith('message-target', true, false),
+    );
     expect((await screen.findAllByText('Hidden by moderation')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Restore message' })).toBeInTheDocument();
 
@@ -285,7 +304,9 @@ describe('ModerationPage', () => {
     dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Restore this message?')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Restore message' }));
-    await waitFor(() => expect(setMessageHidden).toHaveBeenLastCalledWith('message-target', false));
+    await waitFor(() =>
+      expect(setMessageHidden).toHaveBeenLastCalledWith('message-target', false, false),
+    );
     expect(await screen.findByText('Visible')).toBeInTheDocument();
   });
 
@@ -336,14 +357,14 @@ describe('ModerationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Hide post' }));
     dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Hide post' }));
-    await waitFor(() => expect(setPostHidden).toHaveBeenCalledWith('post-1', true));
+    await waitFor(() => expect(setPostHidden).toHaveBeenCalledWith('post-1', true, false));
     expect(await screen.findByText('Hidden by moderation')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore post' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Restore post' }));
     dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Restore post' }));
-    await waitFor(() => expect(setPostHidden).toHaveBeenLastCalledWith('post-1', false));
+    await waitFor(() => expect(setPostHidden).toHaveBeenLastCalledWith('post-1', false, false));
     expect(await screen.findByText('Visible')).toBeInTheDocument();
     expect(setPostHidden).toHaveBeenCalledTimes(2);
   });
@@ -367,7 +388,9 @@ describe('ModerationPage', () => {
     expect(within(dialog).getByText('Dismiss report cycle?')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Dismiss reports' }));
 
-    await waitFor(() => expect(resolveCycle).toHaveBeenCalledWith('cycle-message', 'dismissed'));
+    await waitFor(() =>
+      expect(resolveCycle).toHaveBeenCalledWith('cycle-message', 'dismissed', false),
+    );
     expect(within(dialog).getByRole('button', { name: 'Working…' })).toBeDisabled();
     finishAction();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -430,7 +453,7 @@ describe('ModerationPage', () => {
     expect(within(dialog).getByLabelText('Suspension length')).toHaveValue('1');
     await user.selectOptions(within(dialog).getByLabelText('Suspension length'), '7');
     await user.click(within(dialog).getByRole('button', { name: 'Suspend account' }));
-    await waitFor(() => expect(suspendUser).toHaveBeenCalledWith('user-1', 7));
+    await waitFor(() => expect(suspendUser).toHaveBeenCalledWith('user-1', 7, false));
     expect(await screen.findByRole('button', { name: 'Lift suspension' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Lift suspension' }));
@@ -442,7 +465,7 @@ describe('ModerationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Ban account' }));
     dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Ban account' }));
-    await waitFor(() => expect(banUser).toHaveBeenCalledWith('user-1'));
+    await waitFor(() => expect(banUser).toHaveBeenCalledWith('user-1', false));
     expect(await screen.findByRole('button', { name: 'Unban account' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Unban account' }));
@@ -483,5 +506,176 @@ describe('ModerationPage', () => {
 
     expect(await screen.findByTestId('not-found')).toBeInTheDocument();
     expect(screen.queryByText('Reported post body')).not.toBeInTheDocument();
+  });
+
+  it('keeps email options unchecked and queues reporter emails only when selected', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValueOnce({ rows: [postCycle], nextCursor: null });
+    getCycles.mockResolvedValue({ rows: [], nextCursor: null });
+    resolveCycle.mockResolvedValueOnce(undefined);
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss reports' }));
+    const dialog = screen.getByRole('dialog');
+    const checkbox = within(dialog).getByRole('checkbox', { name: 'Also email the 1 reporter' });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    await user.click(within(dialog).getByRole('button', { name: 'Dismiss reports' }));
+
+    await waitFor(() =>
+      expect(resolveCycle).toHaveBeenCalledWith('cycle-post', 'dismissed', true),
+    );
+    expect(await screen.findByText('Cycle resolved. 1 email queued.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View email status' })).toBeInTheDocument();
+  });
+
+  it('shows action-specific email checkbox labels', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValue({ rows: [postCycle, messageCycle], nextCursor: null });
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+
+    await user.click(screen.getByRole('button', { name: 'Hide post' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: 'Also email the author' })).not.toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Suspend account' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: 'Also email the user' })).not.toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Ban account' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: 'Also email the user' })).not.toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: /Message report/i }));
+    await user.click(screen.getByRole('button', { name: 'Hide message' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('checkbox', { name: 'Also email the sender' })).not.toBeChecked();
+  });
+
+  it('applies cycle and email filters server-side and resets to the first page', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValue({ rows: [postCycle], nextCursor: 'cursor-1' });
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    expect(getCycles).toHaveBeenCalledWith(null, { cycleStatus: 'open', emailStatus: 'any' });
+
+    await user.selectOptions(screen.getByLabelText('Cycle status'), 'all');
+    await waitFor(() =>
+      expect(getCycles).toHaveBeenLastCalledWith(null, {
+        cycleStatus: 'all',
+        emailStatus: 'any',
+      }),
+    );
+
+    await user.selectOptions(screen.getByLabelText('Email status'), 'attention');
+    await waitFor(() =>
+      expect(getCycles).toHaveBeenLastCalledWith(null, {
+        cycleStatus: 'all',
+        emailStatus: 'attention',
+      }),
+    );
+  });
+
+  it('shows email badges, details, warning controls, and failed-email retry', async () => {
+    const user = userEvent.setup();
+    const email = {
+      id: 'email-1',
+      kind: 'warning' as const,
+      recipient_handle: 'warned-user',
+      status: 'failed' as const,
+      attempts: 2,
+      last_error: 'provider_error',
+      queued_at: '2027-01-01T10:00:00Z',
+      last_attempt_at: '2027-01-01T10:01:00Z',
+      accepted_at: null,
+      created_at: '2027-01-01T10:00:00Z',
+    };
+    const warnedCycle: ModerationReportCycle = { ...postCycle, emails: [email] };
+    getCycles.mockResolvedValue({ rows: [warnedCycle], nextCursor: null });
+    retryEmail.mockResolvedValue(undefined);
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+    expect(screen.getByText('Email failed')).toBeInTheDocument();
+    expect(screen.getByText('@warned-user')).toBeInTheDocument();
+    expect(screen.getByText('Warning')).toBeInTheDocument();
+    expect(screen.getAllByText('Failed').some((element) => element.tagName === 'SPAN')).toBe(true);
+    expect(screen.getByText('2 attempts')).toBeInTheDocument();
+    expect(screen.getByText('provider_error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Warn user' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(retryEmail).toHaveBeenCalledWith('email-1'));
+  });
+
+  it('queues one standalone warning without an email checkbox', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValue({ rows: [postCycle], nextCursor: null });
+    warnUser.mockResolvedValue(undefined);
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+    await user.click(screen.getByRole('button', { name: 'Warn user' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Warn this user?')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Send warning' }));
+
+    await waitFor(() => expect(warnUser).toHaveBeenCalledWith('cycle-post'));
+    expect(await screen.findByText('Warning email queued.')).toBeInTheDocument();
+  });
+
+  it('opens a resolved cycle outside the current page via View email status', async () => {
+    const user = userEvent.setup();
+    const resolvedCycle: ModerationReportCycle = {
+      ...postCycle,
+      closed_at: '2027-01-02T10:00:00Z',
+      resolution: 'dismissed',
+      emails: [
+        {
+          id: 'email-1',
+          kind: 'reporter_outcome',
+          recipient_handle: 'reporter',
+          status: 'queued',
+          attempts: 0,
+          last_error: null,
+          queued_at: '2027-01-02T10:00:00Z',
+          last_attempt_at: null,
+          accepted_at: null,
+          created_at: '2027-01-02T10:00:00Z',
+        },
+      ],
+    };
+    getCycles.mockResolvedValueOnce({ rows: [postCycle], nextCursor: null });
+    getCycles.mockResolvedValue({ rows: [], nextCursor: null });
+    resolveCycle.mockResolvedValueOnce(undefined);
+    getCycle.mockResolvedValueOnce(resolvedCycle);
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss reports' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox'));
+    await user.click(within(dialog).getByRole('button', { name: 'Dismiss reports' }));
+    await screen.findByRole('button', { name: 'View email status' });
+
+    await user.click(screen.getByRole('button', { name: 'View email status' }));
+    await waitFor(() => expect(getCycle).toHaveBeenCalledWith('cycle-post'));
+    expect(await screen.findByRole('region', { name: 'Focused cycle' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email status')).toHaveValue('attention');
+    expect(screen.getByText('Reporter update')).toBeInTheDocument();
+    expect(screen.getByText('Queued')).toBeInTheDocument();
   });
 });

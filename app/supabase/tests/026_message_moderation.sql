@@ -43,11 +43,11 @@ SELECT
     FALSE,
     'authenticated cannot read message_moderation_state');
 SELECT
-  is(has_function_privilege('anon', 'public.moderator_set_message_hidden(uuid,boolean)', 'EXECUTE'),
+  is(has_function_privilege('anon', 'public.moderator_set_message_hidden(uuid,boolean,boolean)', 'EXECUTE'),
     FALSE,
     'anon cannot execute message hide RPC');
 SELECT
-  is(has_function_privilege('authenticated', 'public.moderator_set_message_hidden(uuid,boolean)', 'EXECUTE'),
+  is(has_function_privilege('authenticated', 'public.moderator_set_message_hidden(uuid,boolean,boolean)', 'EXECUTE'),
     TRUE,
     'authenticated can execute message hide RPC');
 SELECT
