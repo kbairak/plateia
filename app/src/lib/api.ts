@@ -2,6 +2,9 @@ import { supabase } from './supabase/client';
 import type {
   ActiveBlock,
   GroupCandidate,
+  ModerationReportCycle,
+  ModerationReportCycleRow,
+  ModerationResolution,
   MyPost,
   PostCard,
   Profile,
@@ -27,6 +30,20 @@ async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw new ApiError(error.message || 'rpc_error', error.message);
   return data as T;
+}
+
+async function moderationRpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await rpc<T>(fn, args);
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      (err.code === 'moderator_access_denied' || err.message.includes('moderator_access_denied'))
+    ) {
+      throw new ApiError('moderator_access_denied');
+    }
+    throw err;
+  }
 }
 
 function firstRow<T>(data: T[] | T | null): T | null {
@@ -115,16 +132,7 @@ export const api = {
       p_latitude: input.latitude,
       p_area_label: input.areaLabel,
     }),
-  getMyPosts: async (): Promise<MyPost[]> => {
-    const { data, error } = await supabase
-      .from('posts')
-      .select(
-        'id, text, lang, nsfw, is_remote, area_label, status, expires_at, created_at, interested_count',
-      )
-      .order('created_at', { ascending: false });
-    if (error) throw new ApiError(error.message);
-    return (data ?? []) as MyPost[];
-  },
+  getMyPosts: () => rpc<MyPost[]>('get_my_posts'),
   closePost: (postId: string) => rpc<void>('close_post', { p_post_id: postId }),
   setPostNsfw: (postId: string, nsfw: boolean) =>
     rpc<void>('set_post_nsfw', { p_post_id: postId, p_nsfw: nsfw }),
@@ -287,6 +295,27 @@ export const api = {
       p_reason_code: reasonCode,
       p_details: details,
     }),
+
+  // moderation ---------------------------------------------------------------
+  getModerationReportCycles: async (
+    cursor: string | null = null,
+  ): Promise<Page<ModerationReportCycle>> => {
+    const rows = await moderationRpc<ModerationReportCycleRow[]>('get_moderation_report_cycles', {
+      p_limit: PAGE_SIZE,
+      p_cursor: cursor,
+    });
+    return {
+      rows: rows.map((row) => row.cycle),
+      nextCursor: rows.length >= PAGE_SIZE ? (rows[rows.length - 1]?.row_cursor ?? null) : null,
+    };
+  },
+  resolveModerationReportCycle: (cycleId: string, outcome: ModerationResolution) =>
+    moderationRpc<void>('moderator_resolve_report_cycle', {
+      p_cycle_id: cycleId,
+      p_outcome: outcome,
+    }),
+  setModerationPostHidden: (postId: string, hidden: boolean) =>
+    moderationRpc<void>('moderator_set_post_hidden', { p_post_id: postId, p_hidden: hidden }),
 
   // account ------------------------------------------------------------------
   deleteMyAccount: () => rpc<void>('delete_my_account'),

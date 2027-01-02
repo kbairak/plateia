@@ -8,11 +8,13 @@ import { Banner, Button, Sheet } from './ui';
 export function GroupSheet({
   open,
   postId,
+  allowAdd = true,
   onClose,
   onSaved,
 }: {
   open: boolean;
   postId: string | null;
+  allowAdd?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -92,6 +94,7 @@ export function GroupSheet({
   }
 
   const canSave = !saving && !loading && selected.size > 0;
+  const visibleCandidates = allowAdd ? candidates : candidates.filter((candidate) => candidate.in_group);
 
   return (
     <Sheet open={open} onClose={onClose}>
@@ -140,11 +143,11 @@ export function GroupSheet({
           )}
           {loading ? (
             <p className="py-4 text-center text-sm text-slate-500">{t('common.loading')}</p>
-          ) : candidates.length === 0 ? (
+          ) : visibleCandidates.length === 0 ? (
             <p className="mb-4 py-2 text-sm text-slate-500">{t('group.noCandidates')}</p>
           ) : (
             <ul className="mb-4 space-y-1">
-              {candidates.map((candidate) => (
+              {visibleCandidates.map((candidate) => (
                 <li key={candidate.user_id}>
                   <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5">
                     <label className="flex flex-1 cursor-pointer items-center gap-3">

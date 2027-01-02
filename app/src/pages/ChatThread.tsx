@@ -476,6 +476,7 @@ export default function ChatThread() {
         <GroupSheet
           open={manageOpen}
           postId={detail.post_id}
+          allowAdd={!detail.post_moderation_hidden}
           onClose={() => setManageOpen(false)}
           onSaved={() => {
             setManageOpen(false);

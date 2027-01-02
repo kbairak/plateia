@@ -211,7 +211,8 @@ SELECT
 UPDATE
   public.report_cycles
 SET
-  closed_at = now()
+  closed_at = now(),
+  resolution = 'dismissed'
 WHERE
   post_id =(
     SELECT

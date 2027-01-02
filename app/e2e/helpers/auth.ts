@@ -24,7 +24,9 @@ export function createAdminClient() {
   return createClient(URL, SERVICE, { auth: { persistSession: false } });
 }
 
-export async function createConfirmedUser(tag: string): Promise<string> {
+export async function createConfirmedUserAccount(
+  tag: string,
+): Promise<{ email: string; id: string }> {
   const admin = createAdminClient();
   const email = emailFor(tag);
   const { data, error } = await admin.auth.admin.createUser({
@@ -33,7 +35,11 @@ export async function createConfirmedUser(tag: string): Promise<string> {
     password: PASSWORD,
   });
   if (error || !data.user) throw error ?? new Error('could not create user');
-  return email;
+  return { email, id: data.user.id };
+}
+
+export async function createConfirmedUser(tag: string): Promise<string> {
+  return (await createConfirmedUserAccount(tag)).email;
 }
 
 async function fetchTokens(email: string): Promise<{ access_token: string; refresh_token: string }> {

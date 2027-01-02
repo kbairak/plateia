@@ -82,6 +82,7 @@ export interface ThreadDetail {
   is_owner: boolean;
   can_add_to_group: boolean;
   post_unavailable: boolean;
+  post_moderation_hidden: boolean;
   composer_blocked: boolean;
   outgoing_block_active: boolean;
   incoming_blocker_handle: string | null;
@@ -119,10 +120,72 @@ export interface MyPost {
   expires_at: string;
   created_at: string;
   interested_count: number;
+  moderation_hidden: boolean;
 }
 
 export interface ActiveBlock {
   target_id: string;
   handle: string;
   started_at: string;
+}
+
+export type ModerationTargetKind = 'post' | 'message';
+export type ModerationResolution = 'dismissed' | 'actioned';
+
+export interface ModerationReport {
+  reporter_handle: string | null;
+  reason_code: ReportReasonCode;
+  details: string | null;
+  created_at: string;
+}
+
+export interface ModerationPostTarget {
+  id: string;
+  text: string;
+  author_handle: string | null;
+  lang: string;
+  nsfw: boolean;
+  area_label: string | null;
+  status: PostStatus;
+  moderation_hidden: boolean;
+  created_at: string;
+}
+
+export interface ModerationContextMessage {
+  id: string;
+  body: string;
+  sender_handle: string | null;
+  created_at: string;
+  is_reported: boolean;
+}
+
+export interface ModerationMessageTarget {
+  thread_id: string;
+  post_excerpt: string | null;
+  messages: ModerationContextMessage[];
+}
+
+interface ModerationReportCycleBase {
+  cycle_id: string;
+  target_id: string;
+  opened_at: string;
+  report_count: number;
+  reports: ModerationReport[];
+}
+
+export type ModerationReportCycle =
+  | (ModerationReportCycleBase & {
+      target_kind: 'post';
+      post: ModerationPostTarget;
+      message: null;
+    })
+  | (ModerationReportCycleBase & {
+      target_kind: 'message';
+      post: null;
+      message: ModerationMessageTarget;
+    });
+
+export interface ModerationReportCycleRow {
+  cycle: ModerationReportCycle;
+  row_cursor: string;
 }

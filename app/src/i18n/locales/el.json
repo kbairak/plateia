@@ -188,6 +188,7 @@
   "myPosts.markNsfw": "Σήμανση ως NSFW",
   "myPosts.unmarkNsfw": "Αφαίρεση σήμανσης NSFW",
   "myPosts.errorNsfw": "Δεν ήταν δυνατή η ενημέρωση της σήμανσης NSFW. Δοκιμάστε ξανά.",
+  "myPosts.removedByModeration": "Αφαιρέθηκε από τη διαχείριση",
   "postStatus.open": "ανοιχτή",
   "postStatus.closed": "κλειστή",
   "postStatus.expired": "έληξε",

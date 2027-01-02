@@ -16,6 +16,7 @@ import Settings from '../pages/Settings';
 import Blocked from '../pages/Blocked';
 import Offline from '../pages/Offline';
 import NotFound from '../pages/NotFound';
+import ModerationPage from '../moderation/ModerationPage';
 
 function Protected() {
   const { loading, session, profile } = useAuth();
@@ -24,6 +25,15 @@ function Protected() {
   if (loading) return <Splash />;
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (!profile && location.pathname !== '/onboarding') return <Navigate to="/onboarding" replace />;
+  return <Outlet />;
+}
+
+function ModerationGate() {
+  const { loading, session, profile } = useAuth();
+
+  if (loading) return <Splash />;
+  if (!session) return <Navigate to="/" replace />;
+  if (!profile) return <Navigate to="/onboarding" replace />;
   return <Outlet />;
 }
 
@@ -50,6 +60,10 @@ export const router = createBrowserRouter([
         ],
       },
     ],
+  },
+  {
+    element: <ModerationGate />,
+    children: [{ path: '/moderation', element: <ModerationPage /> }],
   },
   { path: '*', element: <NotFound /> },
 ]);

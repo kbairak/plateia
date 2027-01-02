@@ -188,6 +188,7 @@
   "myPosts.markNsfw": "Mark as NSFW",
   "myPosts.unmarkNsfw": "Remove NSFW mark",
   "myPosts.errorNsfw": "Could not update the NSFW marking. Try again.",
+  "myPosts.removedByModeration": "Removed by moderation",
   "postStatus.open": "open",
   "postStatus.closed": "closed",
   "postStatus.expired": "expired",

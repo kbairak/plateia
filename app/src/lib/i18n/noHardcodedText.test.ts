@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// Internal moderation UI lives in src/moderation and is intentionally English-only, outside catalogs.
 const ROOTS = ['app', 'components', 'pages'].map((dir) => path.join(SRC, dir));
 const SETTERS = new Set([
   'setError',

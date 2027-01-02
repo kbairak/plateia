@@ -191,6 +191,11 @@ export default function MyPosts() {
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
                     {t(`postStatus.${post.status}`)} · {post.status === 'open' ? t('postStatus.expires', { time: relativeTime(post.expires_at, Date.now(), i18n.language) }) : t(`postStatus.${post.status}`)}
                   </span>
+                  {post.moderation_hidden && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">
+                      {t('myPosts.removedByModeration')}
+                    </span>
+                  )}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <div>
@@ -199,7 +204,7 @@ export default function MyPosts() {
                   </div>
                   <div className="flex-1" />
                   <div className="flex flex-wrap justify-end gap-2">
-                    {!expired && (
+                    {!post.moderation_hidden && !expired && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -216,15 +221,17 @@ export default function MyPosts() {
                     >
                       {t('myPosts.openChats')}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busyId === post.id}
-                      onClick={() => void toggleNsfw(post)}
-                    >
-                      {post.nsfw ? t('myPosts.unmarkNsfw') : t('myPosts.markNsfw')}
-                    </Button>
-                    {!expired && post.status === 'open' && (
+                    {!post.moderation_hidden && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === post.id}
+                        onClick={() => void toggleNsfw(post)}
+                      >
+                        {post.nsfw ? t('myPosts.unmarkNsfw') : t('myPosts.markNsfw')}
+                      </Button>
+                    )}
+                    {!post.moderation_hidden && !expired && post.status === 'open' && (
                       <Button size="sm" variant="ghost" disabled={busyId === post.id} onClick={() => void close(post.id)}>
                         {t('myPosts.close')}
                       </Button>

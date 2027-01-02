@@ -341,6 +341,54 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 
 ---
 
+## Moderation inbox (internal)
+
+`/moderation` is a hidden, unlinked, desktop-focused, English-only triage view for open post and
+message report cycles. Moderators can dismiss or mark actioned open cycles and hide/restore reported
+posts; every action is audited atomically and re-checks the private `public.moderation_allowlist`
+table (RLS enabled, no client policies or table privileges). Revocation takes effect on the next
+request.
+
+Grant or revoke access manually in SQL (Studio SQL editor, local or hosted):
+
+```sql
+-- Grant by auth user email.
+INSERT INTO public.moderation_allowlist(user_id)
+SELECT id FROM auth.users WHERE email = 'moderator@example.com'
+ON CONFLICT (user_id) DO NOTHING;
+
+-- Revoke.
+DELETE FROM public.moderation_allowlist
+WHERE user_id = (
+  SELECT id FROM auth.users WHERE email = 'moderator@example.com'
+);
+```
+
+Non-moderators see the normal Not Found experience. Unauthenticated visits to `/moderation` follow
+the normal `/` -> login flow. The screen is intentionally not localized and has no links from the
+normal app navigation.
+
+For Studio operations, use the same audited RPCs as the UI with transaction-local moderator claims
+(Studio's SQL editor has no end-user JWT by default). Raw report-cycle or post-state table updates
+bypass authorization, locking, validation, and audit insertion and are unsupported:
+
+```sql
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims =
+  '{"sub":"<allowlisted-moderator-auth-user-uuid>","role":"authenticated"}';
+
+-- Resolve an open report cycle ('dismissed' or 'actioned').
+SELECT public.moderator_resolve_report_cycle('<report-cycle-uuid>', 'dismissed');
+
+-- Hide or restore a report-linked post. Restoration after a cycle has been resolved is done here.
+SELECT public.moderator_set_post_hidden('<post-uuid>', TRUE);
+SELECT public.moderator_set_post_hidden('<post-uuid>', FALSE);
+COMMIT;
+```
+
+---
+
 ## Deployment (static hosting)
 
 No production Node host. Two static sites on Cloudflare Pages + Supabase backend:
@@ -543,8 +591,6 @@ category/tag filters, map UI.
 ### Main
 
 - [ ] Moderation UI
-
-- [ ] Docs under landing page
 
 ### Correctness & housekeeping
 
