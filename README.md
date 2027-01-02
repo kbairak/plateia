@@ -127,6 +127,11 @@ Open **<http://localhost:5178>**.
   and back in as the selected user. Set the flag to `false` (or remove it) and restart to turn both
   off. Never set it in CI/production.
 
+- **Quick dev users (local only):** run `make dev-users COUNT=5` from the repo root to create confirmed
+  local accounts with handles `a`–`e` and emails `a@gmail.com`–`e@gmail.com`; default is 3 and max is
+  26. User `a` is also added to the moderator allowlist. Requires local Supabase and
+  `VITE_DEV_LOGIN=true`; refuses hosted Supabase URLs.
+
 - **Email code:** enter any email on the login screen, then read the 6-digit code in **Mailpit** at
   <http://127.0.0.1:54324> and type it in. Sign-in is **code-only by design** — an emailed _link_
   opens a different browser context than an installed PWA (Safari on iOS), which breaks both the
@@ -346,10 +351,13 @@ shows one summary notification (`X unread chats` for multiple unread threads).
 ## Moderation inbox (internal)
 
 `/moderation` is a hidden, unlinked, desktop-focused, English-only triage view for open post and
-message report cycles. Moderators can dismiss or mark actioned open cycles and hide/restore reported
-posts and messages; every action is audited atomically and re-checks the private
-`public.moderation_allowlist` table (RLS enabled, no client policies or table privileges).
-Revocation takes effect on the next request.
+message report cycles. Moderators can dismiss or mark actioned open cycles, hide/restore reported
+posts and messages, and suspend/lift or ban/unban report-linked accounts; every action is audited
+atomically and re-checks the private `public.moderation_allowlist` table (RLS enabled, no client
+policies or table privileges). Revocation takes effect on the next request. Suspended and banned
+users are fully locked out of normal app data and see `/account-blocked` with their standing,
+access recheck, sign-out, and account deletion; restrictions do not automatically hide content or
+resolve report cycles.
 
 Grant or revoke access manually in SQL (Studio SQL editor, local or hosted):
 
@@ -390,6 +398,14 @@ SELECT public.moderator_set_post_hidden('<post-uuid>', FALSE);
 -- Hide or restore a report-linked message. Hidden bodies are redacted for all normal participants.
 SELECT public.moderator_set_message_hidden('<message-uuid>', TRUE);
 SELECT public.moderator_set_message_hidden('<message-uuid>', FALSE);
+
+-- Restrict/unrestrict a report-linked author or message sender. Suspension is 1-30 days; ban is indefinite.
+SELECT public.moderator_suspend_user('<user-uuid>', 7);
+SELECT public.moderator_lift_suspension('<user-uuid>');
+SELECT public.moderator_ban_user('<user-uuid>');
+SELECT public.moderator_unban_user('<user-uuid>');
+-- Users can read their own standing while restricted:
+SELECT * FROM public.get_my_account_standing();
 COMMIT;
 ```
 

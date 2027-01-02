@@ -66,6 +66,34 @@ function actionCopy(action: ModerationActionKind): {
           'Restore this message to participants? Its thread and report cycles stay unchanged.',
         confirmLabel: 'Restore message',
       };
+    case 'suspend-user':
+      return {
+        title: 'Suspend account?',
+        description:
+          'Fully lock this account for the selected period? Existing content will not be changed.',
+        confirmLabel: 'Suspend account',
+      };
+    case 'lift-suspension':
+      return {
+        title: 'Lift suspension?',
+        description:
+          'Restore this account’s access immediately? Existing content is unchanged.',
+        confirmLabel: 'Lift suspension',
+      };
+    case 'ban-user':
+      return {
+        title: 'Ban account?',
+        description:
+          'Indefinitely lock this account until unbanned? Existing content will not be changed.',
+        confirmLabel: 'Ban account',
+      };
+    case 'unban-user':
+      return {
+        title: 'Unban account?',
+        description:
+          'Restore this account’s access immediately? Existing content is unchanged.',
+        confirmLabel: 'Unban account',
+      };
   }
 }
 
@@ -103,6 +131,36 @@ function actionErrorMessage(error: unknown, action: ModerationActionKind): strin
   if (text.includes('message_not_report_linked')) {
     return 'This message is no longer linked to a report cycle.';
   }
+  if (text.includes('invalid_suspension_days')) {
+    return 'Choose a suspension between 1 and 30 days.';
+  }
+  if (text.includes('user_is_banned')) {
+    return 'This account is banned. Unban it before suspending.';
+  }
+  if (text.includes('user_not_suspended')) {
+    return 'This account is not currently suspended. Refresh to see the latest state.';
+  }
+  if (text.includes('user_already_banned')) {
+    return 'This account is already banned. Refresh to see the latest state.';
+  }
+  if (text.includes('user_not_banned')) {
+    return 'This account is not banned. Refresh to see the latest state.';
+  }
+  if (text.includes('cannot_restrict_self')) {
+    return 'You cannot restrict your own account.';
+  }
+  if (text.includes('moderator_target_forbidden')) {
+    return 'Moderator accounts cannot be restricted.';
+  }
+  if (text.includes('user_not_report_linked')) {
+    return 'This account is no longer linked to a report cycle.';
+  }
+  if (text.includes('user_unavailable')) {
+    return 'This account is no longer available.';
+  }
+  if (text.includes('account_restricted')) {
+    return 'Your account is restricted.';
+  }
   return 'The moderation action failed. Try again.';
 }
 
@@ -113,7 +171,11 @@ function isStaleActionError(error: unknown): boolean {
     text.includes('post_already_hidden') ||
     text.includes('post_not_hidden') ||
     text.includes('message_already_hidden') ||
-    text.includes('message_not_hidden')
+    text.includes('message_not_hidden') ||
+    text.includes('user_is_banned') ||
+    text.includes('user_not_suspended') ||
+    text.includes('user_already_banned') ||
+    text.includes('user_not_banned')
   );
 }
 
@@ -130,6 +192,7 @@ export default function ModerationPage() {
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [suspendDays, setSuspendDays] = useState(1);
   const requestSeq = useRef(0);
 
   const loadFirst = useCallback(async (mode: 'initial' | 'refresh') => {
@@ -209,6 +272,7 @@ export default function ModerationPage() {
   function requestAction(cycle: ModerationReportCycle, action: ModerationActionKind) {
     if (actionBusy) return;
     setActionError(null);
+    if (action === 'suspend-user') setSuspendDays(1);
     setConfirmState({ cycle, action });
   }
 
@@ -232,8 +296,18 @@ export default function ModerationPage() {
         if (cycle.target_kind === 'post') {
           await api.setModerationPostHidden(cycle.post.id, action === 'hide-post');
         }
-      } else if (cycle.target_kind === 'message') {
-        await api.setModerationMessageHidden(cycle.target_id, action === 'hide-message');
+      } else if (action === 'hide-message' || action === 'restore-message') {
+        if (cycle.target_kind === 'message') {
+          await api.setModerationMessageHidden(cycle.target_id, action === 'hide-message');
+        }
+      } else if (action === 'suspend-user') {
+        await api.suspendModerationUser(cycle.target_user_id, suspendDays);
+      } else if (action === 'lift-suspension') {
+        await api.liftModerationSuspension(cycle.target_user_id);
+      } else if (action === 'ban-user') {
+        await api.banModerationUser(cycle.target_user_id);
+      } else if (action === 'unban-user') {
+        await api.unbanModerationUser(cycle.target_user_id);
       }
       setConfirmState(null);
       setActionError(null);
@@ -365,6 +439,11 @@ export default function ModerationPage() {
         confirmLabel={copy.confirmLabel}
         busy={actionBusy}
         error={actionError}
+        duration={
+          confirmState.action === 'suspend-user'
+            ? { days: suspendDays, onChange: setSuspendDays }
+            : undefined
+        }
         onConfirm={() => void confirmAction()}
         onCancel={cancelAction}
       />

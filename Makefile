@@ -10,7 +10,7 @@ APP := app
 NPM := npm --prefix $(APP)
 
 .DEFAULT_GOAL := help
-.PHONY: help install up dev build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
+.PHONY: help install up dev dev-users build start preview lint lint-sql fmt-sql typecheck test unit e2e check \
         db-start db-reset db-seed db-seed-play db-fresh db-fresh-play db-test db-types functions-serve \
         translations-push translations-pull translations-pull-reviewed translations-validate \
         landing-build landing-preview
@@ -27,6 +27,9 @@ up: ## Start local Supabase, Edge Functions, API + web together
 
 dev: ## Run Vite (:5178) and the API (:8787) together
 	$(NPM) run dev
+
+dev-users: ## Create local dev users a-z (COUNT=3 default, max 26)
+	$(NPM) run dev:users -- $(if $(COUNT),$(COUNT),3)
 
 build: ## Typecheck, build the SPA, compile the server
 	$(NPM) run build

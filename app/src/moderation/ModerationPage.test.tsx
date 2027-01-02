@@ -17,6 +17,10 @@ vi.mock('../lib/api', async () => {
       resolveModerationReportCycle: vi.fn(),
       setModerationPostHidden: vi.fn(),
       setModerationMessageHidden: vi.fn(),
+      suspendModerationUser: vi.fn(),
+      liftModerationSuspension: vi.fn(),
+      banModerationUser: vi.fn(),
+      unbanModerationUser: vi.fn(),
     },
   };
 });
@@ -29,11 +33,18 @@ const getCycles = vi.mocked(api.getModerationReportCycles);
 const resolveCycle = vi.mocked(api.resolveModerationReportCycle);
 const setPostHidden = vi.mocked(api.setModerationPostHidden);
 const setMessageHidden = vi.mocked(api.setModerationMessageHidden);
+const suspendUser = vi.mocked(api.suspendModerationUser);
+const liftSuspension = vi.mocked(api.liftModerationSuspension);
+const banUser = vi.mocked(api.banModerationUser);
+const unbanUser = vi.mocked(api.unbanModerationUser);
 
 const postCycle: ModerationReportCycle = {
   cycle_id: 'cycle-post',
   target_kind: 'post',
   target_id: 'post-1',
+  target_user_id: 'user-1',
+  target_standing: 'active',
+  target_suspended_until: null,
   opened_at: '2027-01-01T10:00:00Z',
   report_count: 1,
   reports: [
@@ -62,6 +73,9 @@ const messageCycle: ModerationReportCycle = {
   cycle_id: 'cycle-message',
   target_kind: 'message',
   target_id: 'message-target',
+  target_user_id: 'user-2',
+  target_standing: 'active',
+  target_suspended_until: null,
   opened_at: '2027-01-02T10:00:00Z',
   report_count: 1,
   reports: [
@@ -380,6 +394,79 @@ describe('ModerationPage', () => {
     );
     expect(screen.getByText('Reported post body')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('confirms account suspend/lift/ban/unban transitions and refreshes standing', async () => {
+    const user = userEvent.setup();
+    let standing: ModerationReportCycle['target_standing'] = 'active';
+    const cycleFor = (): ModerationReportCycle => ({
+      ...postCycle,
+      target_kind: 'post',
+      target_standing: standing,
+      target_suspended_until: standing === 'suspended' ? '2027-01-10T10:00:00Z' : null,
+      post: postCycle.post!,
+      message: null,
+    });
+    getCycles.mockImplementation(async () => ({ rows: [cycleFor()], nextCursor: null }));
+    suspendUser.mockImplementation(async () => {
+      standing = 'suspended';
+    });
+    liftSuspension.mockImplementation(async () => {
+      standing = 'active';
+    });
+    banUser.mockImplementation(async () => {
+      standing = 'banned';
+    });
+    unbanUser.mockImplementation(async () => {
+      standing = 'active';
+    });
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+
+    await user.click(screen.getByRole('button', { name: 'Suspend account' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('Suspension length')).toHaveValue('1');
+    await user.selectOptions(within(dialog).getByLabelText('Suspension length'), '7');
+    await user.click(within(dialog).getByRole('button', { name: 'Suspend account' }));
+    await waitFor(() => expect(suspendUser).toHaveBeenCalledWith('user-1', 7));
+    expect(await screen.findByRole('button', { name: 'Lift suspension' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Lift suspension' }));
+    dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Lift suspension' }));
+    await waitFor(() => expect(liftSuspension).toHaveBeenCalledWith('user-1'));
+    expect(await screen.findByRole('button', { name: 'Suspend account' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ban account' }));
+    dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Ban account' }));
+    await waitFor(() => expect(banUser).toHaveBeenCalledWith('user-1'));
+    expect(await screen.findByRole('button', { name: 'Unban account' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Unban account' }));
+    dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Unban account' }));
+    await waitFor(() => expect(unbanUser).toHaveBeenCalledWith('user-1'));
+    expect(await screen.findByRole('button', { name: 'Suspend account' })).toBeInTheDocument();
+  });
+
+  it('shows account-specific inline errors', async () => {
+    const user = userEvent.setup();
+    getCycles.mockResolvedValue({ rows: [postCycle], nextCursor: null });
+    suspendUser.mockRejectedValueOnce(new Error('user_not_report_linked'));
+
+    render(<ModerationPage />);
+    await screen.findByText('Report inbox');
+    await user.click(screen.getByRole('button', { name: /Post report/i }));
+    await user.click(screen.getByRole('button', { name: 'Suspend account' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Suspend account' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This account is no longer linked to a report cycle.',
+    );
   });
 
   it('switches to NotFound when an action is denied', async () => {

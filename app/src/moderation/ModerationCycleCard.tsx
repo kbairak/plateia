@@ -72,6 +72,16 @@ export function ModerationCycleCard({
 }) {
   const detailId = `moderation-cycle-${cycle.cycle_id}`;
   const targetLabel = cycle.target_kind === 'post' ? 'Post report' : 'Message report';
+  const standingLabel =
+    cycle.target_standing === 'banned'
+      ? 'Banned'
+      : cycle.target_standing === 'suspended'
+        ? `Suspended${
+            cycle.target_suspended_until
+              ? ` until ${formatModerationTimestamp(cycle.target_suspended_until)}`
+              : ''
+          }`
+        : 'Active';
 
   return (
     <li className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -207,7 +217,60 @@ export function ModerationCycleCard({
             <h3 id={`${detailId}-actions`} className="text-sm font-bold text-slate-900">
               Actions
             </h3>
+            <div className="mt-2 text-xs text-slate-600">
+              Account standing: <strong className="text-slate-900">{standingLabel}</strong>
+            </div>
             <div className="mt-3 flex flex-wrap gap-2">
+              {cycle.target_standing === 'active' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('suspend-user')}
+                    className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Suspend account
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('ban-user')}
+                    className="rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-950 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Ban account
+                  </button>
+                </>
+              )}
+              {cycle.target_standing === 'suspended' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('lift-suspension')}
+                    className="rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Lift suspension
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => onRequestAction('ban-user')}
+                    className="rounded-lg border border-red-400 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-950 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Ban account
+                  </button>
+                </>
+              )}
+              {cycle.target_standing === 'banned' && (
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={() => onRequestAction('unban-user')}
+                  className="rounded-lg border border-slate-400 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Unban account
+                </button>
+              )}
               {cycle.target_kind === 'post' && (
                 <button
                   type="button"

@@ -16,25 +16,41 @@ import Settings from '../pages/Settings';
 import Blocked from '../pages/Blocked';
 import Offline from '../pages/Offline';
 import NotFound from '../pages/NotFound';
+import AccountBlocked from '../pages/AccountBlocked';
 import ModerationPage from '../moderation/ModerationPage';
 
 function Protected() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, standing } = useAuth();
   const location = useLocation();
 
   if (loading) return <Splash />;
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (standing && standing.standing !== 'active') {
+    return <Navigate to="/account-blocked" replace />;
+  }
   if (!profile && location.pathname !== '/onboarding') return <Navigate to="/onboarding" replace />;
   return <Outlet />;
 }
 
 function ModerationGate() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, standing } = useAuth();
 
   if (loading) return <Splash />;
   if (!session) return <Navigate to="/" replace />;
+  if (standing && standing.standing !== 'active') {
+    return <Navigate to="/account-blocked" replace />;
+  }
   if (!profile) return <Navigate to="/onboarding" replace />;
   return <Outlet />;
+}
+
+function AccountBlockedGate() {
+  const { loading, session, standing } = useAuth();
+
+  if (loading) return <Splash />;
+  if (!session) return <Navigate to="/login" replace />;
+  if (!standing || standing.standing === 'active') return <Navigate to="/deck" replace />;
+  return <AccountBlocked />;
 }
 
 export const router = createBrowserRouter([
@@ -42,6 +58,7 @@ export const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
   { path: '/auth/callback', element: <AuthCallback /> },
   { path: '/offline', element: <Offline /> },
+  { path: '/account-blocked', element: <AccountBlockedGate /> },
   {
     element: <Protected />,
     children: [

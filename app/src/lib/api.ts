@@ -1,5 +1,6 @@
 import { supabase } from './supabase/client';
 import type {
+  AccountStandingInfo,
   ActiveBlock,
   GroupCandidate,
   Message,
@@ -27,9 +28,22 @@ export class ApiError extends Error {
   }
 }
 
+export function isAccountRestrictedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === 'account_restricted' || error.message.includes('account_restricted'))
+  );
+}
+
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
-  if (error) throw new ApiError(error.message || 'rpc_error', error.message);
+  if (error) {
+    const apiError = new ApiError(error.message || 'rpc_error', error.message);
+    if (isAccountRestrictedError(apiError) && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('plateia:account-restricted'));
+    }
+    throw apiError;
+  }
   return data as T;
 }
 
@@ -242,7 +256,20 @@ export const api = {
       .insert({ thread_id: threadId, sender_id: senderId, body })
       .select('id, thread_id, sender_id, body, created_at')
       .single();
-    if (error) throw new ApiError(error.message);
+    if (error) {
+      try {
+        const rows = await rpc<AccountStandingInfo[]>('get_my_account_standing');
+        if (
+          (rows[0]?.standing ?? 'active') !== 'active' &&
+          typeof window !== 'undefined'
+        ) {
+          window.dispatchEvent(new Event('plateia:account-restricted'));
+        }
+      } catch {
+        // Keep the original insert error as the caller-visible failure.
+      }
+      throw new ApiError(error.message);
+    }
     return { ...data, moderation_hidden: false } as Message;
   },
 
@@ -314,7 +341,22 @@ export const api = {
       p_message_id: messageId,
       p_hidden: hidden,
     }),
+  suspendModerationUser: (userId: string, days: number) =>
+    moderationRpc<void>('moderator_suspend_user', { p_user_id: userId, p_days: days }),
+  liftModerationSuspension: (userId: string) =>
+    moderationRpc<void>('moderator_lift_suspension', { p_user_id: userId }),
+  banModerationUser: (userId: string) =>
+    moderationRpc<void>('moderator_ban_user', { p_user_id: userId }),
+  unbanModerationUser: (userId: string) =>
+    moderationRpc<void>('moderator_unban_user', { p_user_id: userId }),
 
   // account ------------------------------------------------------------------
+  getMyAccountStanding: async (): Promise<AccountStandingInfo> => {
+    const row = firstRow(await rpc<AccountStandingInfo[]>('get_my_account_standing'));
+    return {
+      standing: row?.standing ?? 'active',
+      suspended_until: row?.suspended_until ?? null,
+    };
+  },
   deleteMyAccount: () => rpc<void>('delete_my_account'),
 };

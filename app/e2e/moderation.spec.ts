@@ -290,7 +290,9 @@ test('moderator can inspect, copy, refresh, and loses access when revoked', asyn
   await expect(messageRow.getByRole('button', { name: 'Mark actioned' })).toBeVisible();
   await expect(messageRow.getByRole('button', { name: 'Hide message' })).toBeVisible();
   await expect(messageRow.getByRole('button', { name: /hide post|restore post/i })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /ban|suspend|warning|email/i })).toHaveCount(0);
+  await expect(messageRow.getByRole('button', { name: 'Suspend account' })).toBeVisible();
+  await expect(messageRow.getByRole('button', { name: 'Ban account' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /warning|email/i })).toHaveCount(0);
 
   const refreshedCycle = await seedPostReport({
     authorId: author.id,

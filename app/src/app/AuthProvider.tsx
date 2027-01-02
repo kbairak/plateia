@@ -10,10 +10,10 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase/client';
-import { api } from '../lib/api';
+import { api, isAccountRestrictedError } from '../lib/api';
 import { syncAppBadge } from '../lib/push/badge';
 import { clearPushNotifications, removePushSubscriptionOnSignOut } from '../lib/push/notifications';
-import type { Profile } from '../lib/types';
+import type { AccountStandingInfo, Profile } from '../lib/types';
 
 async function clearPushState(): Promise<void> {
   await removePushSubscriptionOnSignOut();
@@ -25,8 +25,10 @@ interface AuthState {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  standing: AccountStandingInfo | null;
   loading: boolean;
   refreshProfile: () => Promise<void>;
+  refreshStanding: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -35,16 +37,40 @@ const AuthContext = createContext<AuthState | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [standing, setStanding] = useState<AccountStandingInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
 
   const refreshProfile = useCallback(async () => {
     try {
       setProfile(await api.getMyProfile());
-    } catch {
+    } catch (error) {
+      if (isAccountRestrictedError(error)) {
+        try {
+          setStanding(await api.getMyAccountStanding());
+        } catch {
+          // Keep the existing standing state if the follow-up read fails.
+        }
+        setProfile(null);
+        return;
+      }
       setProfile(null);
     }
   }, []);
+
+  const loadAccountState = useCallback(async () => {
+    const info = await api.getMyAccountStanding();
+    setStanding(info);
+    if (info.standing === 'active') {
+      await refreshProfile();
+    } else {
+      setProfile(null);
+    }
+  }, [refreshProfile]);
+
+  const refreshStanding = useCallback(async () => {
+    await loadAccountState();
+  }, [loadAccountState]);
 
   useEffect(() => {
     let active = true;
@@ -56,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const current = data.session;
         if (!current) {
           setSession(null);
+          setStanding(null);
           return;
         }
         // getSession only reads the JWT from storage; it never asks the server.
@@ -73,7 +100,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         setSession(current);
-        await refreshProfile();
+        try {
+          await loadAccountState();
+        } catch {
+          if (!active) return;
+          await refreshProfile();
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -84,38 +116,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       if (next) {
-        // Wait for the profile lookup before routing: otherwise an existing
-        // user briefly has session set + profile null and gets sent to
-        // onboarding.
+        // Wait for the standing/profile lookup before routing: otherwise an
+        // existing user briefly has profile null and gets sent to onboarding.
         setProfileLoading(true);
-        void refreshProfile().finally(() => {
-          if (active) setProfileLoading(false);
-        });
+        void loadAccountState()
+          .catch(() => refreshProfile())
+          .finally(() => {
+            if (active) setProfileLoading(false);
+          });
       } else {
         setProfile(null);
+        setStanding(null);
         setProfileLoading(false);
       }
     });
 
+    const onAccountRestricted = () => {
+      void refreshStanding().catch(() => {
+        setProfile(null);
+      });
+    };
+    window.addEventListener('plateia:account-restricted', onAccountRestricted);
+
     return () => {
       active = false;
+      window.removeEventListener('plateia:account-restricted', onAccountRestricted);
       sub.subscription.unsubscribe();
     };
-  }, [refreshProfile]);
+  }, [loadAccountState, refreshProfile, refreshStanding]);
 
   const value = useMemo<AuthState>(
     () => ({
       session,
       user: session?.user ?? null,
       profile,
+      standing,
       loading: loading || profileLoading,
       refreshProfile,
+      refreshStanding,
       signOut: async () => {
-        await clearPushState();
-        await supabase.auth.signOut();
+        try {
+          await clearPushState();
+        } catch {
+          // Local sign-out must complete even if push cleanup RPCs fail.
+        } finally {
+          await supabase.auth.signOut();
+        }
       },
     }),
-    [session, profile, loading, profileLoading, refreshProfile],
+    [session, profile, standing, loading, profileLoading, refreshProfile, refreshStanding],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

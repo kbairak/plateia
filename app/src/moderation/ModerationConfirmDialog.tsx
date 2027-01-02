@@ -6,7 +6,11 @@ export type ModerationActionKind =
   | 'hide-post'
   | 'restore-post'
   | 'hide-message'
-  | 'restore-message';
+  | 'restore-message'
+  | 'suspend-user'
+  | 'lift-suspension'
+  | 'ban-user'
+  | 'unban-user';
 
 export function ModerationConfirmDialog({
   title,
@@ -14,6 +18,7 @@ export function ModerationConfirmDialog({
   confirmLabel,
   busy,
   error,
+  duration,
   onConfirm,
   onCancel,
 }: {
@@ -22,6 +27,7 @@ export function ModerationConfirmDialog({
   confirmLabel: string;
   busy: boolean;
   error: string | null;
+  duration?: { days: number; onChange: (days: number) => void };
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -61,6 +67,26 @@ export function ModerationConfirmDialog({
         <p id={descriptionId} className="mt-2 text-sm leading-relaxed text-slate-600">
           {description}
         </p>
+        {duration && (
+          <label className="mt-4 block">
+            <span className="mb-1 block text-sm font-semibold text-slate-800">
+              Suspension length
+            </span>
+            <select
+              aria-label="Suspension length"
+              value={duration.days}
+              disabled={busy}
+              onChange={(event) => duration.onChange(Number(event.target.value))}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-50"
+            >
+              {Array.from({ length: 30 }, (_, index) => index + 1).map((day) => (
+                <option key={day} value={day}>
+                  {day} {day === 1 ? 'day' : 'days'}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {error && (
           <div
             role="alert"

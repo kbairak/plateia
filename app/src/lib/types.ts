@@ -131,6 +131,13 @@ export interface ActiveBlock {
   started_at: string;
 }
 
+export type AccountStanding = 'active' | 'suspended' | 'banned';
+
+export interface AccountStandingInfo {
+  standing: AccountStanding;
+  suspended_until: string | null;
+}
+
 export type ModerationTargetKind = 'post' | 'message';
 export type ModerationResolution = 'dismissed' | 'actioned';
 
@@ -172,6 +179,9 @@ export interface ModerationMessageTarget {
 interface ModerationReportCycleBase {
   cycle_id: string;
   target_id: string;
+  target_user_id: string;
+  target_standing: AccountStanding;
+  target_suspended_until: string | null;
   opened_at: string;
   report_count: number;
   reports: ModerationReport[];

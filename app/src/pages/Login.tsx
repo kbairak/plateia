@@ -26,7 +26,7 @@ import { Banner, Button, TextField } from '../components/ui';
  */
 export default function Login() {
   const { t, i18n } = useTranslation();
-  const { session, loading } = useAuth();
+  const { session, loading, standing } = useAuth();
   const legalBaseUrl = i18n.language?.startsWith('el')
     ? 'https://getplateia.com/el'
     : 'https://getplateia.com';
@@ -38,7 +38,14 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
 
   if (loading) return null;
-  if (session) return <Navigate to="/deck" replace />;
+  if (session) {
+    return (
+      <Navigate
+        to={standing && standing.standing !== 'active' ? '/account-blocked' : '/deck'}
+        replace
+      />
+    );
+  }
 
   async function sendCode() {
     setError(null);
