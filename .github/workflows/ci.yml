@@ -98,6 +98,7 @@ jobs:
           cat > .env.local <<EOF
           VITE_SUPABASE_URL=${API_URL}
           VITE_SUPABASE_ANON_KEY=${ANON_KEY}
+          VITE_DEV_LOGIN=true
           VITE_VAPID_PUBLIC_KEY=BIzk122yiI9NFmXHMX3WngR8UtKVha1d2G_bh2FG9XFDq27hSBqJpr4f_XTg2Pxvj7zBj9gIH9-qfwweMw-EFGY
           SUPABASE_URL=${API_URL}
           SUPABASE_ANON_KEY=${ANON_KEY}
